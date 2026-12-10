@@ -1,11 +1,8 @@
-import crypto from 'crypto'; // Node.js 내장 MD5 해시 모듈
+import crypto from 'crypto';
 
 const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
 
-/**
- * Last.fm API 서명(api_sig) 생성 함수
- * 규칙: format을 제외한 모든 파라미터를 알파벳순 정렬 후 key+value 결합 + SHARED_SECRET -> MD5 해시
- */
+// Last.fm API signature requires alphabetical sorting of all params except 'format'
 function generateApiSignature(params) {
   const sortedKeys = Object.keys(params)
     .filter((key) => key !== 'format' && params[key] !== undefined && params[key] !== null)
@@ -18,9 +15,6 @@ function generateApiSignature(params) {
   return crypto.createHash('md5').update(signatureBase, 'utf8').digest('hex');
 }
 
-/**
- * Last.fm 인증 페이지 URL 생성 (최초 1회 세션 키 발급용)
- */
 export function getLastFmAuthUrl(callbackUrl) {
   const apiKey = process.env.LASTFM_API_KEY;
   const params = new URLSearchParams({ api_key: apiKey });
@@ -30,9 +24,6 @@ export function getLastFmAuthUrl(callbackUrl) {
   return `https://www.last.fm/api/auth/?${params.toString()}`;
 }
 
-/**
- * 인증 후 받은 token으로 영구 Session Key(sk) 발급
- */
 export async function getLastFmSession(token) {
   const params = {
     method: 'auth.getSession',
@@ -54,9 +45,6 @@ export async function getLastFmSession(token) {
   return data.session;
 }
 
-/**
- * Now Playing 상태 업데이트 (track.updateNowPlaying)
- */
 export async function updateNowPlaying({ artist, track, album, durationSec }) {
   const params = {
     method: 'track.updateNowPlaying',
@@ -80,9 +68,6 @@ export async function updateNowPlaying({ artist, track, album, durationSec }) {
   return res.json();
 }
 
-/**
- * 정식 스크로블 전송 (track.scrobble)
- */
 export async function scrobbleTrack({ artist, track, album, timestampSec, durationSec }) {
   const params = {
     method: 'track.scrobble',

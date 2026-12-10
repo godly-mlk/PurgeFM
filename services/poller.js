@@ -6,19 +6,14 @@ import {
 } from './musicbrainz.js';
 import { updateNowPlaying, scrobbleTrack } from './lastfm.js';
 
-// 현재 추적 중인 트랙 상태 저장용 메모리 변수
 let currentTrackKey = null;
 let startedAtSec = null;
 let hasScrobbledCurrent = false;
 
-/**
- * 1회 폴링 사이클 실행 함수
- */
 async function pollPlayback() {
   try {
     const track = await getCurrentlyPlaying();
 
-    // 재생 중이 아니거나 곡 정보가 없으면 상태 초기화 후 대기
     if (!track.isPlaying || !track.localizedTitle) {
       currentTrackKey = null;
       hasScrobbledCurrent = false;
@@ -59,7 +54,9 @@ async function pollPlayback() {
 
     const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
 
-    // 1. 새로운 곡으로 바뀌었거나, 루프 재생으로 곡이 처음부터 다시 시작된 경우
+    finalTitle = formatToHyphenStyle(finalTitle);
+
+    const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
     const isNewTrack = trackKey !== currentTrackKey;
     const isReplayed = !isNewTrack && hasScrobbledCurrent && track.progressMs < 15000;
 
@@ -68,7 +65,6 @@ async function pollPlayback() {
       startedAtSec = Math.floor((Date.now() - track.progressMs) / 1000);
       hasScrobbledCurrent = false;
 
-      // Last.fm "Scrobbling now" 상태 전송!
       await updateNowPlaying({
         artist: finalArtist,
         track: finalTitle,
@@ -79,7 +75,7 @@ async function pollPlayback() {
       console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle}`);
     }
 
-    // 2. Last.fm 공식 스크로블 조건 체크 (30초 이상 트랙 && 50% 또는 4분 이상 재생 && 아직 미전송)
+    // Last.fm scrobble threshold: track >= 30s and played >= 50% (or 4 mins max)
     const durationSec = track.durationMs / 1000;
     const progressSec = track.progressMs / 1000;
     const scrobbleThreshold = Math.min(durationSec * 0.5, 240);
@@ -101,12 +97,8 @@ async function pollPlayback() {
   }
 }
 
-/**
- * 백그라운드 자동 스크로블러 시작
- * @param {number} intervalMs - 폴링 주기 (기본값: 10초)
- */
 export function startScrobblePoller(intervalMs = 10000) {
-  console.log(`[INFO] PurgeFM Auto-Scrobbler started (polling every ${intervalMs / 1000}s)`);
-  pollPlayback(); // 서버 켜지자마자 즉시 1회 체크
+  console.log(`[INFO] PurgeFM Auto-Scrobbler started (${intervalMs / 1000}s interval)`);
+  pollPlayback();
   return setInterval(pollPlayback, intervalMs);
 }

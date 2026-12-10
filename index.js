@@ -1,5 +1,5 @@
-import express from 'express'; // Express 웹 프레임워크
-import dotenv from 'dotenv'; // .env 환경 변수 로더
+import express from 'express';
+import dotenv from 'dotenv';
 import {
   getSpotifyAuthUrl,
   exchangeCodeForTokens,
@@ -62,9 +62,8 @@ async function resolveNormalizedTrack(spotifyTrack) {
   return { finalTitle, finalArtist, mbMetadata };
 }
 
-// UptimeRobot 헬스체크(핑)용 기본 라우트
 app.get('/', (req, res) => {
-  res.status(200).send('PurgeFM Cloud Server is alive and scrobbling.');
+  res.status(200).send('PurgeFM is running.');
 });
 
 app.get('/login', (req, res) => {
@@ -79,10 +78,10 @@ app.get('/callback', async (req, res) => {
 
   try {
     const tokenData = await exchangeCodeForTokens(code);
-    console.log('[INFO] Spotify OAuth tokens issued successfully:', tokenData);
-    res.send('Spotify authentication completed successfully.');
+    console.log('[INFO] Spotify OAuth tokens issued:', tokenData);
+    res.send('Spotify authentication completed.');
   } catch (error) {
-    console.error('[ERROR] Failed to exchange authorization code for tokens:', error);
+    console.error('[ERROR] Token exchange failed:', error);
     res.status(500).send('Internal Server Error.');
   }
 });
@@ -102,9 +101,9 @@ app.get('/now-playing', async (req, res) => {
       musicbrainz: mbMetadata,
     });
   } catch (error) {
-    console.error('[ERROR] Failed to fetch currently playing track:', error);
+    console.error('[ERROR] Failed to fetch playback:', error);
     const status = error.status || 500;
-    res.status(status).json({ status, error: error.message || 'Failed to retrieve playback information.' });
+    res.status(status).json({ status, error: error.message || 'Failed to retrieve playback.' });
   }
 });
 
@@ -126,7 +125,7 @@ app.get('/lastfm/callback', async (req, res) => {
     console.log(`User: ${session.name} / LASTFM_SESSION_KEY=${session.key}`);
     res.send(`Last.fm auth success! User: ${session.name}`);
   } catch (error) {
-    console.error('[ERROR] Failed to get Last.fm session:', error);
+    console.error('[ERROR] Last.fm session failed:', error);
     res.status(500).send(`Last.fm session error: ${error.message}`);
   }
 });
@@ -135,7 +134,7 @@ app.get('/scrobble-test', async (req, res) => {
   try {
     const spotifyTrack = await getCurrentlyPlaying();
     if (!spotifyTrack.isPlaying) {
-      return res.json({ message: '현재 재생 중인 곡이 없어서 스크로블하지 않았습니다.' });
+      return res.json({ message: 'No track currently playing.' });
     }
 
     const { finalTitle, finalArtist } = await resolveNormalizedTrack(spotifyTrack);
@@ -148,7 +147,7 @@ app.get('/scrobble-test', async (req, res) => {
     });
 
     res.json({
-      message: 'Scrobble sent successfully!',
+      message: 'Scrobble sent.',
       scrobbled: { artist: finalArtist, track: finalTitle, album: spotifyTrack.album },
       lastfmResponse: scrobbleResult,
     });
@@ -158,8 +157,7 @@ app.get('/scrobble-test', async (req, res) => {
   }
 });
 
-// 클라우드 서버용 HTTP 수신 대기 (Render가 외부 HTTPS를 자동 처리함)
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[INFO] PurgeFM Server listening on port ${PORT}`);
+  console.log(`[INFO] PurgeFM listening on port ${PORT}`);
   startScrobblePoller(10000);
 });
