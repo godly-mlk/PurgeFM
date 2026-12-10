@@ -97,3 +97,40 @@ export async function scrobbleTrack({ artist, track, album, timestampSec, durati
 
   return data;
 }
+
+export async function getRecentScrobbles(limit = 20) {
+  const apiKey = process.env.LASTFM_API_KEY;
+  const username = process.env.LASTFM_USERNAME || 'NSWER4';
+  if (!apiKey) return [];
+
+  const params = new URLSearchParams({
+    method: 'user.getrecenttracks',
+    user: username,
+    api_key: apiKey,
+    limit: String(limit),
+    format: 'json',
+  });
+
+  const res = await fetch(`${LASTFM_API_URL}?${params.toString()}`);
+  if (!res.ok) return [];
+
+  const data = await res.json();
+  const tracks = data?.recenttracks?.track || [];
+
+  return tracks
+    .filter((t) => !t['@attr']?.nowplaying)
+    .map((t) => {
+      const images = t.image || [];
+      const albumArt = images[2]?.['#text'] || images[3]?.['#text'] || null;
+      const uts = Number(t.date?.uts || 0);
+
+      return {
+        originalTitle: t.name,
+        normalizedTitle: t.name,
+        artist: t.artist?.['#text'] || '',
+        album: t.album?.['#text'] || '',
+        albumArt: albumArt || null,
+        scrobbledAt: uts ? new Date(uts * 1000).toISOString() : new Date().toISOString(),
+      };
+    });
+}

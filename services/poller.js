@@ -4,7 +4,7 @@ import {
   formatToHyphenStyle,
   extractEnglishFromBilingual,
 } from './musicbrainz.js';
-import { updateNowPlaying, scrobbleTrack } from './lastfm.js';
+import { updateNowPlaying, scrobbleTrack, getRecentScrobbles } from './lastfm.js';
 
 let currentTrackKey = null;
 let startedAtSec = null;
@@ -131,8 +131,19 @@ async function pollPlayback() {
   }
 }
 
-export function startScrobblePoller(intervalMs = 10000) {
+export async function startScrobblePoller(intervalMs = 10000) {
   console.log(`[INFO] PurgeFM Auto-Scrobbler started (${intervalMs / 1000}s interval)`);
+
+  try {
+    const initialTracks = await getRecentScrobbles(20);
+    if (initialTracks.length > 0) {
+      scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
+      console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from Last.fm`);
+    }
+  } catch (err) {
+    console.warn('[WARN] Failed to load initial Last.fm history:', err.message);
+  }
+
   pollPlayback();
   return setInterval(pollPlayback, intervalMs);
 }
