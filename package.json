@@ -15,6 +15,15 @@
   "dependencies": {
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "nodemon": "^3.1.14"
-  }
+    "nodemon": "^3.1.14",
+    "selfsigned": "^5.5.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/milkydevFS/PurgeFM.git"
+  },
+  "bugs": {
+    "url": "https://github.com/milkydevFS/PurgeFM/issues"
+  },
+  "homepage": "https://github.com/milkydevFS/PurgeFM#readme"
 }
