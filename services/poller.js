@@ -50,18 +50,20 @@ async function pollPlayback() {
     let finalTitle = hasKoreanTitle ? (mbMetadata?.title || track.localizedTitle) : track.localizedTitle;
     const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
 
-    if (/[가-힣]/.test(finalTitle) && (track.trackId || track.isrc)) {
-      const usTitle = await getGlobalTrackTitle(track.trackId, track.isrc);
-      if (usTitle && !/[가-힣]/.test(usTitle)) {
-        finalTitle = usTitle;
+    if (hasKoreanTitle) {
+      if (/[가-힣]/.test(finalTitle) && (track.trackId || track.isrc)) {
+        const usTitle = await getGlobalTrackTitle(track.trackId, track.isrc);
+        if (usTitle && !/[가-힣]/.test(usTitle)) {
+          finalTitle = usTitle;
+        }
       }
-    }
 
-    if (/[가-힣]/.test(finalTitle)) {
-      finalTitle = extractEnglishFromBilingual(finalTitle);
-    }
+      if (/[가-힣]/.test(finalTitle)) {
+        finalTitle = extractEnglishFromBilingual(finalTitle);
+      }
 
-    finalTitle = formatToHyphenStyle(finalTitle);
+      finalTitle = formatToHyphenStyle(finalTitle);
+    }
 
     latestNowPlaying = {
       isPlaying: true,
