@@ -8,18 +8,24 @@ const USER_AGENT = 'PurgeFM/1.0.0 ( https://github.com/milkydevFS/PurgeFM )';
 export function formatToHyphenStyle(title) {
   if (!title) return title;
 
-  return title.replace(
-    /\s*\(([^)]*\b(?:remix|mix|edit|version|vip|remaster|remastered|live|acoustic|instrumental|radio edit|extended)\b[^)]*)\)\s*$/i,
-    (_, innerText) => {
-      const capitalized = innerText.replace(
-        /\b(remix|mix|edit|version|vip|remaster|remastered|live|acoustic|instrumental|radio edit|extended)\b/gi,
-        (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-      );
-      return ` - ${capitalized}`;
+  // 앞공백 없이 붙은 "SMILEY(Feat. BIBI)" -> "SMILEY (Feat. BIBI)" 로 공백만 살짝 정리
+  let normalized = title.replace(/([^\s])\((feat\.|ft\.|with\b)/gi, '$1 ($2');
+
+  // 괄호 안의 버전/리믹스 표기만 " - 버전명"으로 변환 (Feat. / ft. / with는 그대로 유지!)
+  normalized = normalized.replace(
+    /\s*\(([^()]+)\)\s*$/g,
+    (fullMatch, inner) => {
+      const trimmed = inner.trim();
+      // 피처링 표기는 괄호 그대로 유지!
+      if (/^(?:feat|ft|with)\.?\b/i.test(trimmed)) {
+        return ` (${trimmed})`;
+      }
+      return ` - ${trimmed}`;
     }
   );
-}
 
+  return normalized.trim();
+}
 /**
  * ISRC 코드로 MusicBrainz에서 원어(글로벌 표준) 트랙명과 메인 아티스트명을 조회
  * @param {string | null} isrc
