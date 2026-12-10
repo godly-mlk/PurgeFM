@@ -25,29 +25,37 @@ async function pollPlayback() {
       return;
     }
 
-    // MusicBrainz 원어 메타데이터 조회 (실패 시 스포티파이 데이터로 Fallback)
+    const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
+    const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
+
+    // 한글이 포함된 경우에만 MusicBrainz 메타데이터 조회 (이미 영문이면 Spotify 원제 보존)
     let mbMetadata = null;
-    try {
-      mbMetadata = await lookupMetadataByIsrc(track.isrc);
-    } catch (mbErr) {
-      console.warn('[WARN] MusicBrainz lookup failed:', mbErr.message);
+    if (hasKoreanTitle || hasKoreanArtist) {
+      try {
+        mbMetadata = await lookupMetadataByIsrc(track.isrc);
+      } catch (mbErr) {
+        console.warn('[WARN] MusicBrainz lookup failed:', mbErr.message);
+      }
     }
 
-    let finalTitle = mbMetadata?.title || track.localizedTitle;
-    const finalArtist = mbMetadata?.artist || track.localizedArtist;
+    let finalTitle = hasKoreanTitle ? (mbMetadata?.title || track.localizedTitle) : track.localizedTitle;
+    const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
 
-    // 1. 한글이 남아있으면 Spotify US 마켓에서 공식 영문 제목 조회
+    // 1. 여전히 한글이 남아있으면 Spotify US 마켓에서 공식 영문 제목 조회
     if (/[가-힣]/.test(finalTitle) && (track.trackId || track.isrc)) {
       const usTitle = await getGlobalTrackTitle(track.trackId, track.isrc);
       if (usTitle && !/[가-힣]/.test(usTitle)) {
-        finalTitle = formatToHyphenStyle(usTitle);
+        finalTitle = usTitle;
       }
     }
 
     // 2. 그래도 "도깨비불 (Illusion)" 처럼 한글 (영문) 형태라면 괄호 안 영문 타이틀 추출
     if (/[가-힣]/.test(finalTitle)) {
-      finalTitle = formatToHyphenStyle(extractEnglishFromBilingual(finalTitle));
+      finalTitle = extractEnglishFromBilingual(finalTitle);
     }
+
+    // 공백 및 리믹스/버전 태그 하이픈 정리만 적용
+    finalTitle = formatToHyphenStyle(finalTitle);
 
     const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
 
