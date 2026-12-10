@@ -22,6 +22,7 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+app.use(express.static('public'));
 
 app.use(express.json());
 
@@ -61,6 +62,9 @@ async function resolveNormalizedTrack(spotifyTrack) {
 
   return { finalTitle, finalArtist, mbMetadata };
 }
+app.get('/api/dashboard', (req, res) => {
+  res.json(getDashboardState());
+});
 
 app.get('/', (req, res) => {
   res.status(200).send('PurgeFM is running.');

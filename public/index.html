@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ko" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PurgeFM · Recent Tracks</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    body {
+      background-color: #111216;
+      color: #e9ecef;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .feed-container {
+      max-width: 820px;
+    }
+    .brand-accent {
+      color: #f472b6;
+    }
+    .track-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid #22252e;
+      transition: background-color 0.15s ease;
+    }
+    .track-row:hover {
+      background-color: #191b22;
+    }
+    .track-row.is-now-playing {
+      background-color: rgba(244, 114, 182, 0.08);
+      border-left: 3px solid #f472b6;
+    }
+    .cover-thumb {
+      width: 38px;
+      height: 38px;
+      border-radius: 4px;
+      object-fit: cover;
+      background-color: #252833;
+      flex-shrink: 0;
+    }
+    .track-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: #ffffff;
+    }
+    .track-artist {
+      font-size: 0.88rem;
+      color: #adb5bd;
+    }
+    .orig-tag {
+      font-size: 0.75rem;
+      color: #f472b6;
+      background: rgba(244, 114, 182, 0.12);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .scrobble-time {
+      font-size: 0.8rem;
+      color: #868e96;
+      white-space: nowrap;
+      text-align: right;
+      min-width: 110px;
+    }
+    /* Last.fm 스타일 움직이는 이퀄라이저 바 */
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+      margin-right: 6px;
+    }
+    .eq-bars span {
+      display: block;
+      width: 2.5px;
+      background-color: #f472b6;
+      animation: bounce 0.8s infinite ease-in-out alternate;
+    }
+    .eq-bars span:nth-child(2) { animation-delay: 0.2s; }
+    .eq-bars span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0% { height: 3px; }
+      100% { height: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container py-4 feed-container">
+    <!-- 상단 프로필/상태 바 -->
+    <div class="d-flex justify-content-between align-items-end pb-3 mb-3 border-bottom border-secondary-subtle">
+      <div>
+        <h4 class="fw-bold mb-1">Purge<span class="brand-accent">FM</span></h4>
+        <div class="small text-secondary">
+          Auto-Normalized Scrobble Feed
+        </div>
+      </div>
+      <div class="text-end">
+        <div class="small text-secondary text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.05em;">Session Scrobbles</div>
+        <div id="scrobble-total" class="fs-5 fw-bold brand-accent">0</div>
+      </div>
+    </div>
+
+    <!-- 섹션 헤더 -->
+    <div class="d-flex justify-content-between align-items-center mb-2 px-1">
+      <span class="fw-bold small text-uppercase text-secondary">Recent Tracks</span>
+      <span id="status-dot" class="small text-success">● Syncing (10s)</span>
+    </div>
+
+    <!-- Last.fm 스타일 트랙 피드 리스트 -->
+    <div id="track-feed" class="rounded-3 overflow-hidden border border-secondary-subtle bg-dark bg-opacity-25">
+      <div class="p-4 text-center text-secondary small">
+        트랙 목록을 불러오는 중...
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function timeAgo(isoString) {
+      const diffSec = Math.floor((Date.now() - new Date(isoString).getTime()) / 1000);
+      if (diffSec < 60) return '방금 전';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}분 전`;
+      const diffHour = Math.floor(diffMin / 60);
+      if (diffHour < 24) return `${diffHour}시간 전`;
+      return `${Math.floor(diffHour / 24)}일 전`;
+    }
+
+    function renderTrackRow({ albumArt, title, artist, originalTitle, isNowPlaying, timeLabel }) {
+      const wasNormalized = originalTitle && originalTitle !== title;
+      return `
+        <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
+          <img src="${albumArt || ''}" class="cover-thumb ${albumArt ? '' : 'opacity-25'}" alt="" />
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="d-flex align-items-center gap-2">
+              <span class="track-title text-truncate">${title}</span>
+              ${wasNormalized ? `<span class="orig-tag text-truncate" title="Original: ${originalTitle}">← ${originalTitle}</span>` : ''}
+            </div>
+            <div class="track-artist text-truncate">${artist}</div>
+          </div>
+          <div class="scrobble-time">
+            ${
+              isNowPlaying
+                ? `<span class="fw-semibold brand-accent"><span class="eq-bars"><span></span><span></span><span></span></span>Scrobbling now</span>`
+                : timeLabel
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    async function updateFeed() {
+      try {
+        const res = await fetch('/api/dashboard');
+        const data = await res.json();
+
+        const feedEl = document.getElementById('track-feed');
+        const totalEl = document.getElementById('scrobble-total');
+        totalEl.textContent = data.history.length;
+
+        const rows = [];
+
+        // 1. 현재 재생 중이면 맨 윗줄에 "Scrobbling now" 행 추가
+        if (data.nowPlaying && data.nowPlaying.isPlaying) {
+          rows.push(
+            renderTrackRow({
+              albumArt: data.nowPlaying.albumArt,
+              title: data.nowPlaying.normalizedTitle,
+              artist: data.nowPlaying.normalizedArtist,
+              originalTitle: data.nowPlaying.originalTitle,
+              isNowPlaying: true,
+            })
+          );
+        }
+
+        // 2. 바로 아래에 최근 스크로블 히스토리 리스트 쭉 나열
+        for (const item of data.history) {
+          rows.push(
+            renderTrackRow({
+              albumArt: item.albumArt,
+              title: item.normalizedTitle,
+              artist: item.artist,
+              originalTitle: item.originalTitle,
+              isNowPlaying: false,
+              timeLabel: timeAgo(item.scrobbledAt),
+            })
+          );
+        }
+
+        if (rows.length === 0) {
+          feedEl.innerHTML = `<div class="p-4 text-center text-secondary small">아직 재생 중이거나 스크로블된 트랙이 없습니다.</div>`;
+        } else {
+          feedEl.innerHTML = rows.join('');
+        }
+      } catch (err) {
+        const dot = document.getElementById('status-dot');
+        dot.className = 'small text-danger';
+        dot.textContent = '● Offline';
+      }
+    }
+
+    updateFeed();
+    setInterval(updateFeed, 5000);
+  </script>
+</body>
+</html>

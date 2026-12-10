@@ -105,6 +105,7 @@ export async function getCurrentlyPlaying() {
     isrc: song.item.external_ids?.isrc || null,
     durationMs: song.item.duration_ms,
     progressMs: song.progress_ms,
+    albumArt: song.item.album.images?.[0]?.url || null,
   };
 }
 
