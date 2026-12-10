@@ -16,7 +16,8 @@ import {
   getLastFmSession,
   scrobbleTrack,
 } from './services/lastfm.js';
-import { startScrobblePoller } from './services/poller.js';
+import { startScrobblePoller, getDashboardState } from './services/poller.js';
+
 
 dotenv.config();
 
@@ -64,10 +65,6 @@ async function resolveNormalizedTrack(spotifyTrack) {
 }
 app.get('/api/dashboard', (req, res) => {
   res.json(getDashboardState());
-});
-
-app.get('/', (req, res) => {
-  res.status(200).send('PurgeFM is running.');
 });
 
 app.get('/login', (req, res) => {
