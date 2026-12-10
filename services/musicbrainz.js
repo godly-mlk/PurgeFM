@@ -8,21 +8,25 @@ const USER_AGENT = 'PurgeFM/1.0.0 ( https://github.com/milkydevFS/PurgeFM )';
 export function formatToHyphenStyle(title) {
   if (!title) return title;
 
-  // 앞공백 없이 붙은 "SMILEY(Feat. BIBI)" -> "SMILEY (Feat. BIBI)" 로 공백만 살짝 정리
+  // 앞 공백만 자연스럽게 정리
   let normalized = title.replace(/([^\s])\((feat\.|ft\.|with\b)/gi, '$1 ($2');
 
-  // 괄호 안의 버전/리믹스 표기만 " - 버전명"으로 변환 (Feat. / ft. / with는 그대로 유지!)
+  // 오직 리믹스/버전/에디션 태그일 때만 " - 태그"로 변환하고, 피처링 및 부제(Subtitle) 괄호는 그대로 유지
   normalized = normalized.replace(
     /\s*\(([^()]+)\)\s*$/g,
     (fullMatch, inner) => {
       const trimmed = inner.trim();
-      // 피처링 표기는 괄호 그대로 유지!
-      if (/^(?:feat|ft|with)\.?\b/i.test(trimmed)) {
-        return ` (${trimmed})`;
+      const isVersionTag = /\b(?:remix|mix|edit|version|ver\.?|inst\.?|instrumental|acoustic|live|remaster(?:ed)?|radio|extended|sped\s*up|slowed|reverb|demo|original)\b/i.test(trimmed);
+
+      if (isVersionTag) {
+        return ` - ${trimmed}`;
       }
-      return ` - ${trimmed}`;
+      return ` (${trimmed})`;
     }
   );
+
+  return normalized.trim();
+}
 
   return normalized.trim();
 }
