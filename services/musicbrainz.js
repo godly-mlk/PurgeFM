@@ -4,11 +4,11 @@ const isrcCache = new Map();
 // MusicBrainz 정책에 맞춘 필수 User-Agent 헤더
 const USER_AGENT = 'PurgeFM/1.0.0 ( https://github.com/milkydevFS/PurgeFM )';
 
-// 버전/리믹스 관련 괄호만 골라서 " - " 하이픈으로 변환 (feat. 괄호는 유지!)
+// 버전/리믹스 관련 괄호만 골라서 " - " 하이픈으로 변환 (feat. 및 부제 괄호는 유지!)
 export function formatToHyphenStyle(title) {
   if (!title) return title;
 
-  // 앞 공백만 자연스럽게 정리
+  // 앞 공백만 자연스럽게 정리: "SMILEY(Feat. BIBI)" -> "SMILEY (Feat. BIBI)"
   let normalized = title.replace(/([^\s])\((feat\.|ft\.|with\b)/gi, '$1 ($2');
 
   // 오직 리믹스/버전/에디션 태그일 때만 " - 태그"로 변환하고, 피처링 및 부제(Subtitle) 괄호는 그대로 유지
@@ -28,8 +28,6 @@ export function formatToHyphenStyle(title) {
   return normalized.trim();
 }
 
-  return normalized.trim();
-}
 /**
  * ISRC 코드로 MusicBrainz에서 원어(글로벌 표준) 트랙명과 메인 아티스트명을 조회
  * @param {string | null} isrc
@@ -80,11 +78,16 @@ export async function lookupMetadataByIsrc(isrc) {
     primaryArtistCredit?.artist?.name ||
     null;
 
-  // 영어 별칭(locale: 'en')이 등록되어 있으면 우선 사용, 없으면 기본 title 사용
-  const englishAlias = primaryRecording.aliases?.find(
-    (alias) => alias.locale === 'en' && alias.name
-  );
-  const rawTitle = englishAlias ? englishAlias.name : primaryRecording.title;
+  // 공식 title에 한글이 없을 때는 공식 title을 우선 유지하고, 한글일 때만 영어 별칭(locale: 'en') 사용
+  let rawTitle = primaryRecording.title;
+  if (/[가-힣]/.test(rawTitle)) {
+    const englishAlias = primaryRecording.aliases?.find(
+      (alias) => alias.locale === 'en' && alias.name
+    );
+    if (englishAlias) {
+      rawTitle = englishAlias.name;
+    }
+  }
 
   const metadata = {
     title: formatToHyphenStyle(rawTitle),
