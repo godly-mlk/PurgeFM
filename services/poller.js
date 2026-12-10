@@ -10,6 +10,19 @@ let currentTrackKey = null;
 let startedAtSec = null;
 let hasScrobbledCurrent = false;
 
+let latestNowPlaying = { isPlaying: false };
+const scrobbleHistory = [];
+const MAX_HISTORY = 30;
+
+export function getDashboardState() {
+  return {
+    serverStatus: 'running',
+    pollIntervalSec: 10,
+    nowPlaying: latestNowPlaying,
+    history: scrobbleHistory,
+  };
+}
+
 async function pollPlayback() {
   try {
     const track = await getCurrentlyPlaying();
@@ -17,13 +30,14 @@ async function pollPlayback() {
     if (!track.isPlaying || !track.localizedTitle) {
       currentTrackKey = null;
       hasScrobbledCurrent = false;
+      latestNowPlaying = { isPlaying: false };
       return;
     }
 
     const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
     const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
 
-    // 한글이 포함된 경우에만 MusicBrainz 메타데이터 조회 (이미 영문이면 Spotify 원제 보존)
+    // Only query MusicBrainz when Korean characters exist to preserve native English formatting
     let mbMetadata = null;
     if (hasKoreanTitle || hasKoreanArtist) {
       try {
@@ -36,7 +50,6 @@ async function pollPlayback() {
     let finalTitle = hasKoreanTitle ? (mbMetadata?.title || track.localizedTitle) : track.localizedTitle;
     const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
 
-    // 1. 여전히 한글이 남아있으면 Spotify US 마켓에서 공식 영문 제목 조회
     if (/[가-힣]/.test(finalTitle) && (track.trackId || track.isrc)) {
       const usTitle = await getGlobalTrackTitle(track.trackId, track.isrc);
       if (usTitle && !/[가-힣]/.test(usTitle)) {
@@ -44,17 +57,23 @@ async function pollPlayback() {
       }
     }
 
-    // 2. 그래도 "도깨비불 (Illusion)" 처럼 한글 (영문) 형태라면 괄호 안 영문 타이틀 추출
     if (/[가-힣]/.test(finalTitle)) {
       finalTitle = extractEnglishFromBilingual(finalTitle);
     }
 
-    // 공백 및 리믹스/버전 태그 하이픈 정리만 적용
     finalTitle = formatToHyphenStyle(finalTitle);
 
-    const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
-
-    finalTitle = formatToHyphenStyle(finalTitle);
+    latestNowPlaying = {
+      isPlaying: true,
+      albumArt: track.albumArt,
+      originalTitle: track.localizedTitle,
+      originalArtist: track.localizedArtist,
+      normalizedTitle: finalTitle,
+      normalizedArtist: finalArtist,
+      album: track.album,
+      progressMs: track.progressMs,
+      durationMs: track.durationMs,
+    };
 
     const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
     const isNewTrack = trackKey !== currentTrackKey;
@@ -90,6 +109,19 @@ async function pollPlayback() {
       });
 
       hasScrobbledCurrent = true;
+
+      scrobbleHistory.unshift({
+        originalTitle: track.localizedTitle,
+        normalizedTitle: finalTitle,
+        artist: finalArtist,
+        album: track.album,
+        albumArt: track.albumArt,
+        scrobbledAt: new Date().toISOString(),
+      });
+      if (scrobbleHistory.length > MAX_HISTORY) {
+        scrobbleHistory.pop();
+      }
+
       console.log(`[SCROBBLED] ${finalArtist} - ${finalTitle}`);
     }
   } catch (error) {
