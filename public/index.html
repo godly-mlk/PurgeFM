@@ -3,114 +3,294 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PurgeFM · Recent Tracks</title>
+  <title>PurgeFM · Live Scrobble Feed</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <style>
+    :root {
+      --bg-base: #09090b;
+      --bg-surface: rgba(24, 24, 27, 0.72);
+      --bg-hover: rgba(39, 39, 42, 0.65);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --pink-accent: #f472b6;
+      --pink-glow: rgba(244, 114, 182, 0.22);
+      --text-main: #fafafa;
+      --text-muted-custom: #a1a1aa;
+      --text-dim: #71717a;
+    }
+
     body {
-      background-color: #111216;
-      color: #e9ecef;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
     }
-    .feed-container {
-      max-width: 820px;
+
+    /* 앨범 커버 기반 배경 앰비언트 글로우 */
+    .ambient-backdrop {
+      position: fixed;
+      top: -120px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 680px;
+      height: 420px;
+      background-size: cover;
+      background-position: center;
+      filter: blur(110px) saturate(1.6) brightness(0.45);
+      opacity: 0.55;
+      pointer-events: none;
+      z-index: 0;
+      transition: background-image 0.8s ease, opacity 0.8s ease;
     }
-    .brand-accent {
-      color: #f472b6;
+
+    .main-wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 780px;
     }
+
+    /* 상단 네비게이션 바 */
+    .brand-logo {
+      font-weight: 800;
+      font-size: 1.45rem;
+      letter-spacing: -0.03em;
+    }
+    .brand-logo span {
+      background: linear-gradient(135deg, #f9a8d4 0%, #f472b6 50%, #ec4899 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(12px);
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: #34d399;
+      box-shadow: 0 0 8px #34d399;
+      animation: pulse-ring 2s infinite;
+    }
+    .pulse-dot.offline {
+      background-color: #f87171;
+      box-shadow: 0 0 8px #f87171;
+      animation: none;
+    }
+    @keyframes pulse-ring {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    /* 상단 통계 요약 카드 */
+    .stat-chip {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(16px);
+      border-radius: 14px;
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Last.fm 피드 컨테이너 */
+    .feed-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(20px);
+      border-radius: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    .feed-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    /* 개별 트랙 행 */
     .track-row {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 10px 14px;
-      border-bottom: 1px solid #22252e;
-      transition: background-color 0.15s ease;
+      gap: 14px;
+      padding: 12px 20px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+      transition: all 0.18s ease;
+    }
+    .track-row:last-child {
+      border-bottom: none;
     }
     .track-row:hover {
-      background-color: #191b22;
+      background: var(--bg-hover);
     }
+
+    /* 현재 재생 중 행 강조 */
     .track-row.is-now-playing {
-      background-color: rgba(244, 114, 182, 0.08);
-      border-left: 3px solid #f472b6;
+      background: linear-gradient(90deg, rgba(244, 114, 182, 0.13) 0%, rgba(244, 114, 182, 0.02) 100%);
+      border-left: 3px solid var(--pink-accent);
+      padding-left: 17px;
     }
-    .cover-thumb {
-      width: 38px;
-      height: 38px;
-      border-radius: 4px;
-      object-fit: cover;
-      background-color: #252833;
+
+    .cover-wrap {
+      position: relative;
+      width: 44px;
+      height: 44px;
       flex-shrink: 0;
     }
+    .cover-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      object-fit: cover;
+      background-color: #18181b;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
     .track-title {
       font-weight: 600;
-      font-size: 0.95rem;
-      color: #ffffff;
+      font-size: 0.94rem;
+      color: var(--text-main);
+      letter-spacing: -0.01em;
     }
+
     .track-artist {
-      font-size: 0.88rem;
-      color: #adb5bd;
+      font-size: 0.83rem;
+      color: var(--text-muted-custom);
+      margin-top: 1px;
     }
-    .orig-tag {
-      font-size: 0.75rem;
-      color: #f472b6;
+
+    /* 한글 원제 변환 뱃지 */
+    .purged-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: #f9a8d4;
       background: rgba(244, 114, 182, 0.12);
-      padding: 1px 6px;
-      border-radius: 4px;
+      border: 1px solid rgba(244, 114, 182, 0.25);
+      padding: 1px 8px;
+      border-radius: 999px;
+      max-width: 220px;
     }
-    .scrobble-time {
-      font-size: 0.8rem;
-      color: #868e96;
-      white-space: nowrap;
+
+    .scrobble-meta {
       text-align: right;
-      min-width: 110px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      min-width: 118px;
     }
-    /* Last.fm 스타일 움직이는 이퀄라이저 바 */
+
+    .time-label {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+
+    /* 4단 이퀄라이저 애니메이션 */
     .eq-bars {
       display: inline-flex;
       align-items: flex-end;
-      gap: 2px;
-      height: 12px;
+      gap: 2.5px;
+      height: 13px;
       margin-right: 6px;
+      vertical-align: middle;
     }
     .eq-bars span {
       display: block;
       width: 2.5px;
-      background-color: #f472b6;
-      animation: bounce 0.8s infinite ease-in-out alternate;
+      border-radius: 2px;
+      background-color: var(--pink-accent);
+      animation: eq-dance 0.85s infinite ease-in-out alternate;
     }
-    .eq-bars span:nth-child(2) { animation-delay: 0.2s; }
-    .eq-bars span:nth-child(3) { animation-delay: 0.4s; }
-    @keyframes bounce {
-      0% { height: 3px; }
-      100% { height: 12px; }
+    .eq-bars span:nth-child(1) { animation-delay: 0.0s; }
+    .eq-bars span:nth-child(2) { animation-delay: 0.25s; }
+    .eq-bars span:nth-child(3) { animation-delay: 0.45s; }
+    .eq-bars span:nth-child(4) { animation-delay: 0.15s; }
+    @keyframes eq-dance {
+      0% { height: 3px; opacity: 0.6; }
+      100% { height: 13px; opacity: 1; }
+    }
+
+    .now-playing-text {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--pink-accent);
+      letter-spacing: -0.01em;
     }
   </style>
 </head>
 <body>
-  <div class="container py-4 feed-container">
-    <!-- 상단 프로필/상태 바 -->
-    <div class="d-flex justify-content-between align-items-end pb-3 mb-3 border-bottom border-secondary-subtle">
+  <!-- 현재 재생 곡 앨범 커버 배경 블러 -->
+  <div id="ambient-bg" class="ambient-backdrop"></div>
+
+  <div class="container py-5 main-wrapper">
+    <!-- 상단 헤더 -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
       <div>
-        <h4 class="fw-bold mb-1">Purge<span class="brand-accent">FM</span></h4>
-        <div class="small text-secondary">
-          Auto-Normalized Scrobble Feed
+        <div class="brand-logo">Purge<span>FM</span></div>
+        <div class="small" style="color: var(--text-dim);">Spotify → Last.fm Clean Metadata Scrobbler</div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <div class="status-pill">
+          <span id="status-dot" class="pulse-dot"></span>
+          <span id="status-text" style="color: var(--text-muted-custom);">Live · 10s</span>
         </div>
       </div>
-      <div class="text-end">
-        <div class="small text-secondary text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.05em;">Session Scrobbles</div>
-        <div id="scrobble-total" class="fs-5 fw-bold brand-accent">0</div>
+    </div>
+
+    <!-- 미니 대시보드 요약 바 -->
+    <div class="row g-2 mb-4">
+      <div class="col-6">
+        <div class="stat-chip">
+          <span class="small" style="color: var(--text-muted-custom);">Session Scrobbles</span>
+          <span id="scrobble-total" class="fw-bold fs-5" style="color: var(--pink-accent);">0</span>
+        </div>
+      </div>
+      <div class="col-6">
+        <div class="stat-chip">
+          <span class="small" style="color: var(--text-muted-custom);">Titles Purged</span>
+          <span id="purged-total" class="fw-bold fs-5 text-white">0</span>
+        </div>
       </div>
     </div>
 
-    <!-- 섹션 헤더 -->
-    <div class="d-flex justify-content-between align-items-center mb-2 px-1">
-      <span class="fw-bold small text-uppercase text-secondary">Recent Tracks</span>
-      <span id="status-dot" class="small text-success">● Syncing (10s)</span>
-    </div>
+    <!-- Last.fm Recent Tracks 피드 카드 -->
+    <div class="feed-panel">
+      <div class="feed-header">
+        <span class="fw-bold small text-uppercase" style="letter-spacing: 0.06em; color: var(--text-muted-custom);">
+          Recent Tracks
+        </span>
+        <span class="small" style="color: var(--text-dim); font-size: 0.75rem;">
+          Auto-refreshing every 5s
+        </span>
+      </div>
 
-    <!-- Last.fm 스타일 트랙 피드 리스트 -->
-    <div id="track-feed" class="rounded-3 overflow-hidden border border-secondary-subtle bg-dark bg-opacity-25">
-      <div class="p-4 text-center text-secondary small">
-        트랙 목록을 불러오는 중...
+      <div id="track-feed">
+        <div class="p-5 text-center small" style="color: var(--text-dim);">
+          트랙 피드를 불러오는 중...
+        </div>
       </div>
     </div>
   </div>
@@ -126,23 +306,43 @@
       return `${Math.floor(diffHour / 24)}일 전`;
     }
 
-    function renderTrackRow({ albumArt, title, artist, originalTitle, isNowPlaying, timeLabel }) {
+    function escapeHtml(str) {
+      if (!str) return '';
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderTrackRow({ albumArt, title, artist, album, originalTitle, isNowPlaying, timeLabel }) {
       const wasNormalized = originalTitle && originalTitle !== title;
+      const safeTitle = escapeHtml(title);
+      const safeArtist = escapeHtml(artist);
+      const safeOriginal = escapeHtml(originalTitle);
+      const safeAlbum = escapeHtml(album);
+
       return `
         <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
-          <img src="${albumArt || ''}" class="cover-thumb ${albumArt ? '' : 'opacity-25'}" alt="" />
+          <div class="cover-wrap">
+            <img src="${albumArt || ''}" class="cover-thumb ${albumArt ? '' : 'opacity-25'}" alt="" />
+          </div>
+
           <div class="flex-grow-1 overflow-hidden">
             <div class="d-flex align-items-center gap-2">
-              <span class="track-title text-truncate">${title}</span>
-              ${wasNormalized ? `<span class="orig-tag text-truncate" title="Original: ${originalTitle}">← ${originalTitle}</span>` : ''}
+              <span class="track-title text-truncate">${safeTitle}</span>
+              ${wasNormalized ? `<span class="purged-badge text-truncate" title="원제: ${safeOriginal}">✦ ${safeOriginal}</span>` : ''}
             </div>
-            <div class="track-artist text-truncate">${artist}</div>
+            <div class="track-artist text-truncate">
+              ${safeArtist}${safeAlbum ? ` <span style="color: var(--text-dim);">· ${safeAlbum}</span>` : ''}
+            </div>
           </div>
-          <div class="scrobble-time">
+
+          <div class="scrobble-meta">
             ${
               isNowPlaying
-                ? `<span class="fw-semibold brand-accent"><span class="eq-bars"><span></span><span></span><span></span></span>Scrobbling now</span>`
-                : timeLabel
+                ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
+                : `<span class="time-label">${timeLabel}</span>`
             }
           </div>
         </div>
@@ -152,34 +352,54 @@
     async function updateFeed() {
       try {
         const res = await fetch('/api/dashboard');
+        if (!res.ok) throw new Error('API Error');
         const data = await res.json();
+
+        document.getElementById('status-dot').className = 'pulse-dot';
+        document.getElementById('status-text').textContent = 'Live · 10s';
 
         const feedEl = document.getElementById('track-feed');
         const totalEl = document.getElementById('scrobble-total');
+        const purgedEl = document.getElementById('purged-total');
+        const ambientBg = document.getElementById('ambient-bg');
+
         totalEl.textContent = data.history.length;
+        const purgedCount = data.history.filter(item => item.originalTitle !== item.normalizedTitle).length;
+        purgedEl.textContent = purgedCount;
+
+        // 배경 앰비언트 글로우 업데이트 (현재 재생 곡 -> 없으면 가장 최근 곡 커버)
+        const heroCover = (data.nowPlaying && data.nowPlaying.isPlaying && data.nowPlaying.albumArt)
+          || (data.history[0] && data.history[0].albumArt);
+
+        if (heroCover) {
+          ambientBg.style.backgroundImage = `url('${heroCover}')`;
+          ambientBg.style.opacity = '0.55';
+        } else {
+          ambientBg.style.opacity = '0';
+        }
 
         const rows = [];
 
-        // 1. 현재 재생 중이면 맨 윗줄에 "Scrobbling now" 행 추가
         if (data.nowPlaying && data.nowPlaying.isPlaying) {
           rows.push(
             renderTrackRow({
               albumArt: data.nowPlaying.albumArt,
               title: data.nowPlaying.normalizedTitle,
               artist: data.nowPlaying.normalizedArtist,
+              album: data.nowPlaying.album,
               originalTitle: data.nowPlaying.originalTitle,
               isNowPlaying: true,
             })
           );
         }
 
-        // 2. 바로 아래에 최근 스크로블 히스토리 리스트 쭉 나열
         for (const item of data.history) {
           rows.push(
             renderTrackRow({
               albumArt: item.albumArt,
               title: item.normalizedTitle,
               artist: item.artist,
+              album: item.album,
               originalTitle: item.originalTitle,
               isNowPlaying: false,
               timeLabel: timeAgo(item.scrobbledAt),
@@ -188,14 +408,13 @@
         }
 
         if (rows.length === 0) {
-          feedEl.innerHTML = `<div class="p-4 text-center text-secondary small">아직 재생 중이거나 스크로블된 트랙이 없습니다.</div>`;
+          feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-dim);">Spotify에서 음악을 재생하면 실시간으로 피드가 채워집니다.</div>`;
         } else {
           feedEl.innerHTML = rows.join('');
         }
       } catch (err) {
-        const dot = document.getElementById('status-dot');
-        dot.className = 'small text-danger';
-        dot.textContent = '● Offline';
+        document.getElementById('status-dot').className = 'pulse-dot offline';
+        document.getElementById('status-text').textContent = 'Offline';
       }
     }
 
