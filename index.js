@@ -25,30 +25,39 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
-// 제목 정규화 헬퍼
+// 제목 정규화 헬퍼 (poller.js와 동일 로직)
 async function resolveNormalizedTrack(spotifyTrack) {
+  const hasKoreanTitle = /[가-힣]/.test(spotifyTrack.localizedTitle);
+  const hasKoreanArtist = /[가-힣]/.test(spotifyTrack.localizedArtist);
+
+  // 한글이 포함된 경우에만 MusicBrainz 메타데이터 조회 (이미 영문이면 Spotify 원제 보존)
   let mbMetadata = null;
-  try {
-    mbMetadata = await lookupMetadataByIsrc(spotifyTrack.isrc);
-  } catch (mbError) {
-    console.warn('[WARN] MusicBrainz lookup failed, falling back to Spotify metadata:', mbError.message);
+  if (hasKoreanTitle || hasKoreanArtist) {
+    try {
+      mbMetadata = await lookupMetadataByIsrc(spotifyTrack.isrc);
+    } catch (mbError) {
+      console.warn('[WARN] MusicBrainz lookup failed, falling back to Spotify metadata:', mbError.message);
+    }
   }
 
-  let finalTitle = mbMetadata?.title || spotifyTrack.localizedTitle;
-  const finalArtist = mbMetadata?.artist || spotifyTrack.localizedArtist;
+  let finalTitle = hasKoreanTitle ? (mbMetadata?.title || spotifyTrack.localizedTitle) : spotifyTrack.localizedTitle;
+  const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || spotifyTrack.localizedArtist) : spotifyTrack.localizedArtist;
 
-  // 1. 한글이 남아있으면 Spotify US 마켓에서 공식 영문 제목 조회
+  // 1. 여전히 한글이 남아있으면 Spotify US 마켓에서 공식 영문 제목 조회
   if (/[가-힣]/.test(finalTitle) && (spotifyTrack.trackId || spotifyTrack.isrc)) {
     const usTitle = await getGlobalTrackTitle(spotifyTrack.trackId, spotifyTrack.isrc);
     if (usTitle && !/[가-힣]/.test(usTitle)) {
-      finalTitle = formatToHyphenStyle(usTitle);
+      finalTitle = usTitle;
     }
   }
 
   // 2. 그래도 "도깨비불 (Illusion)" 처럼 한글 (영문) 형태라면 괄호 안 영문 타이틀 추출
   if (/[가-힣]/.test(finalTitle)) {
-    finalTitle = formatToHyphenStyle(extractEnglishFromBilingual(finalTitle));
+    finalTitle = extractEnglishFromBilingual(finalTitle);
   }
+
+  // 공백 및 리믹스/버전 태그 하이픈 정리만 적용
+  finalTitle = formatToHyphenStyle(finalTitle);
 
   return { finalTitle, finalArtist, mbMetadata };
 }
