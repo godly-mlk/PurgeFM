@@ -8,7 +8,14 @@ let selectedPlaylistDetail = null;
 let overrideModalInstance = null;
 let byokModalInstance = null;
 let playlistPageOffset = 0;
-let heroClientSyncedAtMs = 0;
+
+// Playback progress anchor to prevent backward jumps between 5s dashboard polls and 10s Spotify polls.
+let heroTrackSignature = null;
+let heroServerFetchedAtMs = 0;
+let heroBaseProgressMs = 0;
+let heroClientAnchorMs = 0;
+let heroLastRenderedProgressMs = 0;
+
 const PLAYLIST_PAGE_SIZE = 50;
 
 // Inline Guy Fawkes mask SVG for empty states and missing album artwork.
@@ -109,7 +116,7 @@ function setView(mode) {
 
   if (!isOverrides && mode !== 'playlist') {
     document.getElementById('feed-heading').textContent =
-      mode === 'purged' ? 'Cleaned Titles Only' : 'Recent Scrobbles';
+      mode === 'purged' ? 'Purged Tracks Only' : 'Recent Scrobbles';
     if (latestData) renderDashboard(latestData);
   } else if (isOverrides) {
     renderOverridesList();
@@ -131,7 +138,34 @@ function openOverrideModal(prefill = {}) {
   }
 }
 
-// Updates the real-time progress bar and elapsed timer every second without extra API calls.
+// Syncs the local progress timer only when the server actually fetched a newer Spotify poll.
+function syncHeroProgressAnchor(nowPlaying) {
+  const signature = `${nowPlaying.originalArtist || ''}::${nowPlaying.originalTitle || ''}::${nowPlaying.durationMs || 0}`;
+  const serverFetchedAt = Number(nowPlaying.fetchedAtMs || 0);
+  const incomingProgress = Math.max(0, Number(nowPlaying.progressMs || 0));
+
+  if (signature !== heroTrackSignature) {
+    heroTrackSignature = signature;
+    heroServerFetchedAtMs = serverFetchedAt;
+    heroBaseProgressMs = incomingProgress;
+    heroClientAnchorMs = Date.now();
+    heroLastRenderedProgressMs = incomingProgress;
+    return;
+  }
+
+  // Only re-anchor when the backend poller completed a fresh Spotify API check.
+  if (serverFetchedAt > 0 && serverFetchedAt !== heroServerFetchedAtMs) {
+    heroServerFetchedAtMs = serverFetchedAt;
+    heroBaseProgressMs = incomingProgress;
+    heroClientAnchorMs = Date.now();
+    // Allow explicit backward seek from Spotify, otherwise keep monotonic progress.
+    if (incomingProgress + 3000 < heroLastRenderedProgressMs) {
+      heroLastRenderedProgressMs = incomingProgress;
+    }
+  }
+}
+
+// Updates the real-time progress bar and elapsed timer every second without backward jumps.
 function tickHeroProgress() {
   const nowPlaying = latestData?.nowPlaying;
   const progressWrapEl = document.getElementById('hero-progress-wrap');
@@ -140,22 +174,24 @@ function tickHeroProgress() {
   }
 
   const durationMs = Number(nowPlaying.durationMs || 0);
-  const baseProgressMs = Math.max(0, Number(nowPlaying.progressMs || 0));
-  const elapsedSinceSyncMs = heroClientSyncedAtMs > 0 ? Math.max(0, Date.now() - heroClientSyncedAtMs) : 0;
-  const interpolatedProgressMs = Math.min(durationMs, baseProgressMs + elapsedSinceSyncMs);
+  const elapsedSinceAnchorMs =
+    heroClientAnchorMs > 0 ? Math.max(0, Date.now() - heroClientAnchorMs) : 0;
+  const estimatedMs = Math.min(durationMs, heroBaseProgressMs + elapsedSinceAnchorMs);
+  const displayProgressMs = Math.min(durationMs, Math.max(heroLastRenderedProgressMs, estimatedMs));
+  heroLastRenderedProgressMs = displayProgressMs;
 
-  const pct = Math.min(100, Math.round((interpolatedProgressMs / durationMs) * 100));
+  const pct = Math.min(100, Math.round((displayProgressMs / durationMs) * 100));
   const thresholdMs = Math.min(durationMs * 0.5, 240000);
-  const isReady = interpolatedProgressMs >= thresholdMs;
+  const isReady = displayProgressMs >= thresholdMs;
 
   progressWrapEl.classList.remove('d-none');
-  document.getElementById('hero-time-elapsed').textContent = formatDuration(interpolatedProgressMs);
+  document.getElementById('hero-time-elapsed').textContent = formatDuration(displayProgressMs);
   document.getElementById('hero-time-duration').textContent = formatDuration(durationMs);
   document.getElementById('hero-progress-fill').style.width = `${pct}%`;
 
   const threshEl = document.getElementById('hero-threshold-status');
   threshEl.textContent = isReady
-    ? '✓ READY · SAVES WHEN TRACK ENDS'
+    ? '✓ READY · SCROBBLES WHEN TRACK ENDS OR IS SKIPPED'
     : `${pct}% · SCROBBLES AT 50%`;
   threshEl.classList.toggle('armed', isReady);
 }
@@ -174,6 +210,12 @@ function renderHeroDeck(nowPlaying) {
   const overrideBtnEl = document.getElementById('btn-hero-override');
 
   if (!nowPlaying || !nowPlaying.isPlaying) {
+    heroTrackSignature = null;
+    heroServerFetchedAtMs = 0;
+    heroBaseProgressMs = 0;
+    heroClientAnchorMs = 0;
+    heroLastRenderedProgressMs = 0;
+
     deckEl.classList.remove('is-live');
     ambientEl.classList.remove('has-art');
     ambientEl.style.backgroundImage = '';
@@ -182,7 +224,8 @@ function renderHeroDeck(nowPlaying) {
     statePillEl.textContent = 'NOT PLAYING';
     purgedPillEl.classList.add('d-none');
     titleEl.textContent = 'Nothing playing on Spotify right now';
-    artistLineEl.textContent = 'Play a song on Spotify to automatically clean its title and scrobble to Last.fm';
+    artistLineEl.textContent =
+      'Play a song on Spotify to automatically purge its title and scrobble to Last.fm';
     originalLineEl.classList.add('d-none');
     progressWrapEl.classList.add('d-none');
     overrideBtnEl.classList.add('d-none');
@@ -231,6 +274,7 @@ function renderHeroDeck(nowPlaying) {
   }
 
   if (Number(nowPlaying.durationMs || 0) > 0) {
+    syncHeroProgressAnchor(nowPlaying);
     tickHeroProgress();
   } else {
     progressWrapEl.classList.add('d-none');
@@ -268,7 +312,7 @@ function renderTrackRow({
     ? ' <span style="color: var(--text-muted);">· ' + escapeHtml(album) + '</span>'
     : '';
   const purgedChipHtml = wasNormalized
-    ? '<span class="purged-chip">CLEANED</span>'
+    ? '<span class="purged-chip">PURGED</span>'
     : '';
   const wasLineHtml = wasNormalized
     ? '<div class="track-was-line text-truncate" title="Original: ' +
@@ -601,7 +645,6 @@ async function updateFeed() {
     const res = await fetch('/api/dashboard');
     if (!res.ok) throw new Error('API Error');
     latestData = await res.json();
-    heroClientSyncedAtMs = Date.now();
 
     document.getElementById('status-dot').className = 'pulse-dot';
     document.getElementById('status-text').textContent = 'LIVE · 10S';

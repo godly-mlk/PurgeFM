@@ -42,7 +42,7 @@
 
         <div class="d-flex align-items-center gap-1">
           <a href="#" class="nav-link-custom active" id="tab-all">Recent Scrobbles</a>
-          <a href="#" class="nav-link-custom" id="tab-purged">Cleaned Only</a>
+          <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
           <a href="#" class="nav-link-custom" id="tab-overrides">
             Custom Rules <span id="override-count-badge" class="nav-counter ms-1">0</span>
           </a>
@@ -91,7 +91,7 @@
           <div class="flex-grow-1 overflow-hidden">
             <div class="d-flex align-items-center gap-2 mb-1">
               <span id="hero-state-pill" class="deck-pill idle">NOT PLAYING</span>
-              <span id="hero-purged-pill" class="purged-chip d-none">CLEANED</span>
+              <span id="hero-purged-pill" class="purged-chip d-none">PURGED</span>
             </div>
 
             <div class="d-flex align-items-baseline gap-2 overflow-hidden">
@@ -99,7 +99,7 @@
             </div>
 
             <div id="hero-artist-line" class="hero-artist text-truncate">
-              Play a song on Spotify to automatically clean its title and scrobble to Last.fm
+              Play a song on Spotify to automatically purge its title and scrobble to Last.fm
             </div>
 
             <div id="hero-original-line" class="hero-original text-truncate d-none"></div>
@@ -140,10 +140,10 @@
       </div>
 
       <div class="telemetry-cell accent">
-        <div class="telemetry-label">TITLES CLEANED</div>
+        <div class="telemetry-label">TITLES PURGED</div>
         <div class="d-flex align-items-baseline justify-content-between">
           <div id="purged-total" class="telemetry-value pink">0</div>
-          <span class="telemetry-unit">CLEANED</span>
+          <span class="telemetry-unit">PURGED</span>
         </div>
       </div>
 
@@ -228,7 +228,7 @@
         <div id="overrides-panel" class="tracklist-card d-none">
           <div class="tracklist-header d-flex justify-content-between align-items-center">
             <span class="deck-section-title">Custom Rules</span>
-            <span class="mono-subtext">OVERRIDES AUTO-CLEAN</span>
+            <span class="mono-subtext">OVERRIDES AUTO-PURGE</span>
           </div>
 
           <div id="overrides-list">
@@ -270,7 +270,7 @@
           </div>
           <div class="mb-1">
             <label for="rule-target-album" class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Album</label>
-            <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-clean)" />
+            <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-purge)" />
           </div>
         </div>
         <div class="modal-footer border-secondary-subtle">
