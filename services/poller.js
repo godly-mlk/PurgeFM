@@ -47,21 +47,30 @@ async function pollPlayback() {
       }
     }
 
-    let finalTitle = hasKoreanTitle ? (mbMetadata?.title || track.localizedTitle) : track.localizedTitle;
+    const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
+    let finalTitle = track.localizedTitle;
     const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
 
     if (hasKoreanTitle) {
-      if (/[가-힣]/.test(finalTitle) && (track.trackId || track.isrc)) {
+      let candidate = mbMetadata?.title || track.localizedTitle;
+
+      if (/[가-힣]/.test(candidate) && (track.trackId || track.isrc)) {
         const usTitle = await getGlobalTrackTitle(track.trackId, track.isrc);
         if (usTitle && !/[가-힣]/.test(usTitle)) {
-          finalTitle = usTitle;
+          candidate = usTitle;
         }
       }
 
-      if (/[가-힣]/.test(finalTitle)) {
-        finalTitle = extractEnglishFromBilingual(finalTitle);
+      if (/[가-힣]/.test(candidate)) {
+        candidate = extractEnglishFromBilingual(candidate);
       }
 
+      const isCandidateTruncated =
+        !/[가-힣]/.test(extractedEnglish) &&
+        extractedEnglish.toLowerCase().startsWith(candidate.toLowerCase()) &&
+        extractedEnglish.length > candidate.length;
+
+      finalTitle = isCandidateTruncated ? extractedEnglish : candidate;
       finalTitle = formatToHyphenStyle(finalTitle);
     }
 

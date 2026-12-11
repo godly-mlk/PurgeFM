@@ -86,9 +86,19 @@ export async function lookupMetadataByIsrc(isrc) {
 export function extractEnglishFromBilingual(title) {
   if (!title) return title;
 
-  const match = title.match(/^.*[가-힣]+.*\s+\(([A-Za-z0-9\s'’".,!?&\-:/]+)\)$/);
-  if (match) {
-    const inner = match[1].trim();
+  const splitBilingualMatch = title.match(
+    /^(.*?[가-힣]+(?:\s*\([^)]*[가-힣]+[^)]*\))?)\s+([A-Za-z0-9][A-Za-z0-9\s'’".,!?&\-:/()]+)$/
+  );
+  if (splitBilingualMatch) {
+    const englishPart = splitBilingualMatch[2].trim();
+    if (!/[가-힣]/.test(englishPart) && /[A-Za-z]/.test(englishPart)) {
+      return englishPart;
+    }
+  }
+
+  const parenMatch = title.match(/^([^()]*[가-힣]+[^()]*)\s+\(([A-Za-z0-9\s'’".,!?&\-:/]+)\)$/);
+  if (parenMatch) {
+    const inner = parenMatch[2].trim();
     const isTag = /^(?:feat|ft|prod|remix|mix|edit|version|ver|inst|instrumental|live|acoustic|remaster|remastered)\b/i.test(inner);
     if (!isTag) {
       return inner;
