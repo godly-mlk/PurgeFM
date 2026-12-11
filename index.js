@@ -8,9 +8,9 @@
 -            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
 - - TODO(2): Implement CRUD API & dashboard UI for custom artist/track overrides.
  *
-- [Phase 2: Persistent Database (MongoDB Atlas)]
-- - TODO(3): Migrate from ephemeral in-memory storage to MongoDB Atlas (Mongoose).
-- - TODO(4): Set up multi-tenant collections: `users`, `scrobbles`, `overrides`.
+- [Phase 2: Persistent Database (PostgreSQL / Neon)]
+- - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
+- - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
  *
 - [Phase 3: Multi-User BYOK Auth & Security]
 - - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
@@ -28,6 +28,7 @@
 
 import express from 'express';
 import dotenv from 'dotenv';
+import { initDatabase } from './db/index.js';
 import {
   getSpotifyAuthUrl,
   exchangeCodeForTokens,
@@ -46,6 +47,7 @@ import {
   resolveNormalizedTrack,
 } from './services/poller.js';
 import {
+  initOverridesStore,
   findMatchingOverride,
   getAllOverrides,
   createOverride,
@@ -91,29 +93,44 @@ app.get('/api/overrides', (req, res) => {
   res.json(getAllOverrides());
 });
 
-app.post('/api/overrides', (req, res) => {
-  const { matchTitle, matchArtist, targetTitle, targetArtist } = req.body;
-  if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist)) {
-    return res.status(400).json({ error: 'Match criteria and target title or artist are required.' });
+app.post('/api/overrides', async (req, res) => {
+  try {
+    const { matchTitle, matchArtist, targetTitle, targetArtist } = req.body;
+    if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist)) {
+      return res.status(400).json({ error: 'Match criteria and target title or artist are required.' });
+    }
+    const created = await createOverride({ matchTitle, matchArtist, targetTitle, targetArtist });
+    res.status(201).json(created);
+  } catch (err) {
+    console.error('[ERROR] Failed to create override:', err.message);
+    res.status(500).json({ error: err.message });
   }
-  const created = createOverride({ matchTitle, matchArtist, targetTitle, targetArtist });
-  res.status(201).json(created);
 });
 
-app.put('/api/overrides/:id', (req, res) => {
-  const updated = updateOverride(req.params.id, req.body);
-  if (!updated) {
-    return res.status(404).json({ error: 'Override rule not found.' });
+app.put('/api/overrides/:id', async (req, res) => {
+  try {
+    const updated = await updateOverride(req.params.id, req.body);
+    if (!updated) {
+      return res.status(404).json({ error: 'Override rule not found.' });
+    }
+    res.json(updated);
+  } catch (err) {
+    console.error('[ERROR] Failed to update override:', err.message);
+    res.status(500).json({ error: err.message });
   }
-  res.json(updated);
 });
 
-app.delete('/api/overrides/:id', (req, res) => {
-  const deleted = deleteOverride(req.params.id);
-  if (!deleted) {
-    return res.status(404).json({ error: 'Override rule not found.' });
+app.delete('/api/overrides/:id', async (req, res) => {
+  try {
+    const deleted = await deleteOverride(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Override rule not found.' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[ERROR] Failed to delete override:', err.message);
+    res.status(500).json({ error: err.message });
   }
-  res.json({ success: true });
 });
 
 app.get('/api/playlists', async (req, res) => {
@@ -242,7 +259,14 @@ app.get('/scrobble-test', async (req, res) => {
   }
 });
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[INFO] PurgeFM listening on port ${PORT}`);
-  startScrobblePoller(10000);
-});
+async function bootstrap() {
+  const dbConnected = await initDatabase();
+  await initOverridesStore(dbConnected);
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[INFO] PurgeFM listening on port ${PORT}`);
+    startScrobblePoller(10000);
+  });
+}
+
+bootstrap();

@@ -46,7 +46,7 @@ export async function initDatabase() {
         target_artist TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ
-      );
+      )
     `);
 
     await pool.query(`
@@ -61,13 +61,11 @@ export async function initDatabase() {
         album TEXT NOT NULL DEFAULT '',
         album_art TEXT,
         scrobbled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
+      )
     `);
 
-    await pool.query(`
-      CREATE INDEX IF NOT EXISTS idx_overrides_user_created ON overrides (user_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_scrobbles_user_scrobbled_at ON scrobbles (user_id, scrobbled_at DESC);
-    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_overrides_user_created ON overrides (user_id, created_at DESC)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_scrobbles_user_scrobbled_at ON scrobbles (user_id, scrobbled_at DESC)`);
 
     console.log('[INFO] PostgreSQL connected and tables verified.');
     return true;
