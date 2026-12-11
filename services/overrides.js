@@ -8,7 +8,6 @@ const OVERRIDES_FILE = path.join(DATA_DIR, 'overrides.json');
 const DEFAULT_USER_ID = 'default';
 
 let overridesCache = [];
-let dbReady = false;
 
 function mapRowToRule(row) {
   return {
@@ -33,10 +32,8 @@ function loadLocalFallback() {
   }
 }
 
-export async function initOverridesStore(isDatabaseConnected) {
-  dbReady = Boolean(isDatabaseConnected && isDbEnabled());
-
-  if (!dbReady) {
+export async function initOverridesStore() {
+  if (!isDbEnabled()) {
     overridesCache = loadLocalFallback();
     return overridesCache;
   }
@@ -51,7 +48,6 @@ export async function initOverridesStore(isDatabaseConnected) {
     );
 
     if (rows.length === 0) {
-      // 기존 로컬 data/overrides.json에 규칙이 있다면 DB로 1회 자동 이관
       const legacyRules = loadLocalFallback();
       for (const rule of legacyRules) {
         const id = rule.id || crypto.randomUUID();
@@ -106,7 +102,7 @@ export async function createOverride({ matchTitle = '', matchArtist = '', target
     createdAt: new Date().toISOString(),
   };
 
-  if (dbReady) {
+  if (isDbEnabled()) {
     const { rows } = await query(
       `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -144,7 +140,7 @@ export async function updateOverride(id, { matchTitle, matchArtist, targetTitle,
     updatedAt: new Date().toISOString(),
   };
 
-  if (dbReady) {
+  if (isDbEnabled()) {
     const { rows } = await query(
       `UPDATE overrides
        SET match_title = $1,
@@ -179,7 +175,7 @@ export async function deleteOverride(id) {
   overridesCache = overridesCache.filter((item) => item.id !== id);
   if (overridesCache.length === initialLen) return false;
 
-  if (dbReady) {
+  if (isDbEnabled()) {
     await query(`DELETE FROM overrides WHERE id = $1 AND user_id = $2`, [id, DEFAULT_USER_ID]);
   }
   return true;
