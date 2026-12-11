@@ -6,6 +6,9 @@ import {
 } from './musicbrainz.js';
 import { updateNowPlaying, scrobbleTrack, getRecentScrobbles } from './lastfm.js';
 import { findMatchingOverride } from './overrides.js';
+import { query, isDbEnabled } from '../db/index.js';
+
+const DEFAULT_USER_ID = 'default';
 
 let currentTrackKey = null;
 let startedAtSec = null;
@@ -48,7 +51,9 @@ export async function resolveNormalizedTrack(track) {
 
   const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
   let finalTitle = track.localizedTitle;
-  const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
+  const finalArtist = hasKoreanArtist
+    ? mbMetadata?.artist || track.localizedArtist
+    : track.localizedArtist;
 
   if (hasKoreanTitle) {
     if (!/[가-힣]/.test(extractedEnglish) && extractedEnglish !== track.localizedTitle) {
@@ -74,6 +79,56 @@ export async function resolveNormalizedTrack(track) {
   }
 
   return { finalTitle, finalArtist, mbMetadata };
+}
+
+async function saveScrobbleToDb(entry) {
+  if (!isDbEnabled()) return;
+  try {
+    await query(
+      `INSERT INTO scrobbles (
+        user_id, track_id, original_title, normalized_title,
+        original_artist, artist, album, album_art, scrobbled_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        DEFAULT_USER_ID,
+        entry.trackId || null,
+        entry.originalTitle,
+        entry.normalizedTitle,
+        entry.originalArtist || '',
+        entry.artist,
+        entry.album || '',
+        entry.albumArt || null,
+        entry.scrobbledAt,
+      ]
+    );
+  } catch (err) {
+    console.error('[ERROR] Failed to persist scrobble to PostgreSQL:', err.message);
+  }
+}
+
+async function loadScrobblesFromDb() {
+  if (!isDbEnabled()) return [];
+  try {
+    const { rows } = await query(
+      `SELECT original_title, normalized_title, artist, album, album_art, scrobbled_at
+       FROM scrobbles
+       WHERE user_id = $1
+       ORDER BY scrobbled_at DESC
+       LIMIT $2`,
+      [DEFAULT_USER_ID, MAX_HISTORY]
+    );
+    return rows.map((r) => ({
+      originalTitle: r.original_title,
+      normalizedTitle: r.normalized_title,
+      artist: r.artist,
+      album: r.album || '',
+      albumArt: r.album_art || null,
+      scrobbledAt: new Date(r.scrobbled_at).toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[WARN] Failed to load scrobbles from PostgreSQL:', err.message);
+    return [];
+  }
 }
 
 async function pollPlayback() {
@@ -135,17 +190,23 @@ async function pollPlayback() {
 
       hasScrobbledCurrent = true;
 
-      scrobbleHistory.unshift({
+      const historyEntry = {
+        trackId: track.trackId,
         originalTitle: track.localizedTitle,
         normalizedTitle: finalTitle,
+        originalArtist: track.localizedArtist,
         artist: finalArtist,
         album: track.album,
         albumArt: track.albumArt,
         scrobbledAt: new Date().toISOString(),
-      });
+      };
+
+      scrobbleHistory.unshift(historyEntry);
       if (scrobbleHistory.length > MAX_HISTORY) {
         scrobbleHistory.pop();
       }
+
+      await saveScrobbleToDb(historyEntry);
 
       console.log(`[SCROBBLED] ${finalArtist} - ${finalTitle}`);
     }
@@ -157,14 +218,20 @@ async function pollPlayback() {
 export async function startScrobblePoller(intervalMs = 10000) {
   console.log(`[INFO] PurgeFM Auto-Scrobbler started (${intervalMs / 1000}s interval)`);
 
-  try {
-    const initialTracks = await getRecentScrobbles(20);
-    if (initialTracks.length > 0) {
-      scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
-      console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from Last.fm`);
+  const dbHistory = await loadScrobblesFromDb();
+  if (dbHistory.length > 0) {
+    scrobbleHistory.push(...dbHistory);
+    console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from PostgreSQL`);
+  } else {
+    try {
+      const initialTracks = await getRecentScrobbles(20);
+      if (initialTracks.length > 0) {
+        scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
+        console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from Last.fm`);
+      }
+    } catch (err) {
+      console.warn('[WARN] Failed to load initial Last.fm history:', err.message);
     }
-  } catch (err) {
-    console.warn('[WARN] Failed to load initial Last.fm history:', err.message);
   }
 
   pollPlayback();
