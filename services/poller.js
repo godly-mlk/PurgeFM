@@ -20,6 +20,7 @@ let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
 const MAX_HISTORY = 30;
 const albumArtCache = new Map();
+const finalizingKeys = new Set();
 
 export function getDashboardState() {
   return {
@@ -320,7 +321,7 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
-// Blocks duplicate firings within 180s for the same track while allowing normal repeats/streaks.
+// Blocks immediate split/skip duplicate firings within 60s while keeping normal repeats/streaks intact.
 function isDuplicateOfLatestScrobble(session) {
   const latest = scrobbleHistory[0];
   if (!latest) return false;
@@ -329,7 +330,7 @@ function isDuplicateOfLatestScrobble(session) {
   if (Number.isNaN(latestMs)) return false;
 
   const elapsedSinceLatestSec = Math.abs(Date.now() - latestMs) / 1000;
-  if (elapsedSinceLatestSec > 180) return false;
+  if (elapsedSinceLatestSec > 60) return false;
 
   const sameTrackId =
     session.trackId && latest.trackId && session.trackId === latest.trackId;
@@ -345,26 +346,31 @@ function isDuplicateOfLatestScrobble(session) {
 // Finalizes the previous track ONLY after it finishes, skips, or stops (provided >= 50% was played).
 async function finalizeActiveSession(session) {
   if (!session || session.finalized) return;
+
+  const lockKey = `${session.trackKey}::${session.startedAtSec}`;
+  if (finalizingKeys.has(lockKey)) return;
+
+  finalizingKeys.add(lockKey);
   session.finalized = true;
 
-  const scrobbleThresholdSec = Math.min(session.durationSec * 0.5, 240);
-  if (session.durationSec < 30 || session.maxProgressSec < scrobbleThresholdSec) {
-    console.log(
-      `[SKIPPED] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
-        session.maxProgressSec
-      )}s / ${Math.floor(session.durationSec)}s)`
-    );
-    return;
-  }
-
-  if (isDuplicateOfLatestScrobble(session)) {
-    console.log(
-      `[DUPLICATE GUARD] Ignored duplicate scrobble within 180s: ${session.finalArtist} - ${session.finalTitle}`
-    );
-    return;
-  }
-
   try {
+    const scrobbleThresholdSec = Math.min(session.durationSec * 0.5, 240);
+    if (session.durationSec < 30 || session.maxProgressSec < scrobbleThresholdSec) {
+      console.log(
+        `[SKIPPED] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
+          session.maxProgressSec
+        )}s / ${Math.floor(session.durationSec)}s)`
+      );
+      return;
+    }
+
+    if (isDuplicateOfLatestScrobble(session)) {
+      console.log(
+        `[DUPLICATE GUARD] Ignored duplicate scrobble within 60s: ${session.finalArtist} - ${session.finalTitle}`
+      );
+      return;
+    }
+
     await scrobbleTrack({
       artist: session.finalArtist,
       track: session.finalTitle,
@@ -398,6 +404,8 @@ async function finalizeActiveSession(session) {
     console.log(`[SCROBBLED] ${session.finalArtist} - ${session.finalTitle} [${session.finalAlbum}]`);
   } catch (err) {
     console.error('[ERROR] Failed to finalize scrobble:', err.message);
+  } finally {
+    finalizingKeys.delete(lockKey);
   }
 }
 

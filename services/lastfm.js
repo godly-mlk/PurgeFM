@@ -2,9 +2,12 @@ import crypto from 'crypto';
 
 const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
 const REQUEST_TIMEOUT_MS = 8000;
+const RAPID_SCROBBLE_COOLDOWN_MS = 15000;
 
 // Prevents duplicate concurrent POST requests for the exact same scrobble payload.
 const inFlightScrobbles = new Map();
+// Prevents rapid back-to-back scrobble bursts for the same track within a short window.
+const recentScrobbleHits = new Map();
 
 // Last.fm API signature requires alphabetical sorting of all params except 'format'.
 function generateApiSignature(params) {
@@ -106,11 +109,31 @@ export async function scrobbleTrack({
     throw new Error('Last.fm API key or session key is missing');
   }
 
+  const cleanArtist = (artist || '').trim().toLowerCase();
+  const cleanTrack = (track || '').trim().toLowerCase();
   const normalizedTs = Math.floor(timestampSec || Date.now() / 1000);
-  const dedupeKey = `${(artist || '').trim().toLowerCase()}::${(track || '').trim().toLowerCase()}::${normalizedTs}`;
+  const dedupeKey = `${cleanArtist}::${cleanTrack}`;
 
   if (inFlightScrobbles.has(dedupeKey)) {
     return inFlightScrobbles.get(dedupeKey);
+  }
+
+  const now = Date.now();
+  for (const [k, ts] of recentScrobbleHits.entries()) {
+    if (now - ts >= RAPID_SCROBBLE_COOLDOWN_MS) {
+      recentScrobbleHits.delete(k);
+    }
+  }
+
+  const lastHitMs = recentScrobbleHits.get(dedupeKey);
+  if (lastHitMs && now - lastHitMs < RAPID_SCROBBLE_COOLDOWN_MS) {
+    return {
+      raw: null,
+      accepted: false,
+      acceptedCount: 0,
+      ignoredCount: 1,
+      deduped: true,
+    };
   }
 
   const requestPromise = (async () => {
@@ -144,10 +167,15 @@ export async function scrobbleTrack({
 
     const acceptedCount = Number(data?.scrobbles?.['@attr']?.accepted ?? 1);
     const ignoredCount = Number(data?.scrobbles?.['@attr']?.ignored ?? 0);
+    const accepted = acceptedCount > 0 && ignoredCount === 0;
+
+    if (accepted) {
+      recentScrobbleHits.set(dedupeKey, Date.now());
+    }
 
     return {
       raw: data,
-      accepted: acceptedCount > 0 && ignoredCount === 0,
+      accepted,
       acceptedCount,
       ignoredCount,
     };
