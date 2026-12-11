@@ -119,6 +119,9 @@ function renderTrackRow({
 
   const srcTitle = originalTitle || title;
   const srcArtist = originalArtist || artist;
+  const albumHtml = album
+    ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>`
+    : '';
 
   return `
     <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
@@ -142,7 +145,7 @@ function renderTrackRow({
             rel="noopener noreferrer"
             class="track-link"
             title="Open artist on Last.fm"
-          >${escapeHtml(artist)}</a>${album ? ` <span style="color: var(--text-muted);">· \${escapeHtml(album)}</span>` : ''}
+          >${escapeHtml(artist)}</a>${albumHtml}
         </div>
       </div>
 
@@ -162,7 +165,7 @@ function renderTrackRow({
           ${
             isNowPlaying
               ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
-              : `<span class="time-label">\${timeLabel}</span>`
+              : `<span class="time-label">${timeLabel}</span>`
           }
         </div>
       </div>
