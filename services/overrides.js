@@ -13,6 +13,13 @@ function normalizeText(value) {
   return typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim();
 }
 
+function canonicalizeKey(value) {
+  return normalizeText(value)
+    .toLowerCase()
+    .replace(/[–—−-]/g, '-')
+    .replace(/\s+/g, ' ');
+}
+
 function mapRowToRule(row) {
   return {
     id: row.id,
@@ -216,14 +223,16 @@ export async function deleteOverride(id) {
 // Evaluates rules in order; at least one match criterion must be defined.
 export function findMatchingOverride(originalTitle, originalArtist) {
   const rules = getAllOverrides();
-  const normTitle = normalizeText(originalTitle).toLowerCase();
-  const normArtist = normalizeText(originalArtist).toLowerCase();
+  const normTitle = canonicalizeKey(originalTitle);
+  const normArtist = canonicalizeKey(originalArtist);
 
   return (
     rules.find((rule) => {
-      const titleMatches = !rule.matchTitle || rule.matchTitle.toLowerCase() === normTitle;
-      const artistMatches = !rule.matchArtist || rule.matchArtist.toLowerCase() === normArtist;
-      return (rule.matchTitle || rule.matchArtist) && titleMatches && artistMatches;
+      const ruleTitle = canonicalizeKey(rule.matchTitle);
+      const ruleArtist = canonicalizeKey(rule.matchArtist);
+      const titleMatches = !ruleTitle || ruleTitle === normTitle;
+      const artistMatches = !ruleArtist || ruleArtist === normArtist;
+      return (ruleTitle || ruleArtist) && titleMatches && artistMatches;
     }) || null
   );
 }
