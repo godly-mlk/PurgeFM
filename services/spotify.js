@@ -5,7 +5,13 @@ function getBasicAuthHeader() {
 }
 
 export function getSpotifyAuthUrl() {
-  const scope = 'user-read-currently-playing user-read-playback-state';
+  const scope = [
+    'user-read-currently-playing',
+    'user-read-playback-state',
+    'playlist-read-private',
+    'playlist-read-collaborative',
+  ].join(' ');
+
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: process.env.SPOTIFY_CLIENT_ID,
@@ -149,4 +155,79 @@ export async function getGlobalTrackTitle(trackId, isrc) {
   }
 
   return null;
+}
+
+export async function getUserPlaylists(limit = 50) {
+  const accessToken = await refreshAccessToken();
+
+  const res = await fetch(`https://api.spotify.com/v1/me/playlists?limit=${limit}`, {
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Spotify Playlists Error (${res.status}): ${errText}`);
+  }
+
+  const data = await res.json();
+  return (data.items || [])
+    .filter(Boolean)
+    .map((pl) => ({
+      id: pl.id,
+      name: pl.name,
+      description: pl.description || '',
+      image: pl.images?.[0]?.url || null,
+      trackCount: pl.tracks?.total ?? 0,
+      owner: pl.owner?.display_name || '',
+      isPublic: pl.public,
+      externalUrl: pl.external_urls?.spotify || null,
+    }));
+}
+
+export async function getPlaylistTracks(playlistId, limit = 100) {
+  const accessToken = await refreshAccessToken();
+
+  const plRes = await fetch(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`, {
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!plRes.ok) {
+    const errText = await plRes.text();
+    throw new Error(`Spotify Playlist Detail Error (${plRes.status}): ${errText}`);
+  }
+
+  const plData = await plRes.json();
+  const items = plData.tracks?.items || [];
+
+  const tracks = items
+    .filter((entry) => entry?.track && entry.track.type === 'track')
+    .slice(0, limit)
+    .map((entry) => {
+      const t = entry.track;
+      return {
+        trackId: t.id,
+        localizedTitle: t.name,
+        localizedArtist: t.artists?.[0]?.name || '',
+        allArtists: (t.artists || []).map((a) => a.name),
+        album: t.album?.name || '',
+        isrc: t.external_ids?.isrc || null,
+        durationMs: t.duration_ms,
+        albumArt: t.album?.images?.[0]?.url || null,
+        addedAt: entry.added_at,
+      };
+    });
+
+  return {
+    id: plData.id,
+    name: plData.name,
+    description: plData.description || '',
+    image: plData.images?.[0]?.url || null,
+    owner: plData.owner?.display_name || '',
+    totalTracks: plData.tracks?.total ?? tracks.length,
+    tracks,
+  };
 }

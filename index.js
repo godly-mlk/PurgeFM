@@ -32,6 +32,8 @@ import {
   getSpotifyAuthUrl,
   exchangeCodeForTokens,
   getCurrentlyPlaying,
+  getUserPlaylists,
+  getPlaylistTracks,
 } from './services/spotify.js';
 import {
   getLastFmAuthUrl,
@@ -44,11 +46,16 @@ import {
   resolveNormalizedTrack,
 } from './services/poller.js';
 import {
+  findMatchingOverride,
   getAllOverrides,
   createOverride,
   updateOverride,
   deleteOverride,
 } from './services/overrides.js';
+import {
+  formatToHyphenStyle,
+  extractEnglishFromBilingual,
+} from './services/musicbrainz.js';
 
 dotenv.config();
 
@@ -89,6 +96,50 @@ app.delete('/api/overrides/:id', (req, res) => {
     return res.status(404).json({ error: 'Override rule not found.' });
   }
   res.json({ success: true });
+});
+
+app.get('/api/playlists', async (req, res) => {
+  try {
+    const playlists = await getUserPlaylists();
+    res.json(playlists);
+  } catch (error) {
+    console.error('[ERROR] Failed to fetch playlists:', error.message);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/playlists/:id/tracks', async (req, res) => {
+  try {
+    const playlist = await getPlaylistTracks(req.params.id);
+
+    const enrichedTracks = playlist.tracks.map((track) => {
+      const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
+      let normalizedTitle = track.localizedTitle;
+      let normalizedArtist = track.localizedArtist;
+
+      if (matchedRule) {
+        normalizedTitle = matchedRule.targetTitle || track.localizedTitle;
+        normalizedArtist = matchedRule.targetArtist || track.localizedArtist;
+      } else if (/[가-힣]/.test(track.localizedTitle)) {
+        const extracted = extractEnglishFromBilingual(track.localizedTitle);
+        normalizedTitle = formatToHyphenStyle(extracted);
+      }
+
+      return {
+        ...track,
+        normalizedTitle,
+        normalizedArtist,
+      };
+    });
+
+    res.json({
+      ...playlist,
+      tracks: enrichedTracks,
+    });
+  } catch (error) {
+    console.error('[ERROR] Failed to fetch playlist tracks:', error.message);
+    res.status(500).json({ error: error.message });
+  }
 });
 
 app.get('/login', (req, res) => {
