@@ -189,9 +189,9 @@ export async function getUserPlaylists(limit = 50) {
 export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const accessToken = await refreshAccessToken();
 
-  // 1. 플레이리스트 기본 정보(이름, 커버, 총 곡 수) 조회
+  // 1. 플레이리스트 전체 메타데이터 조회 (fields 파라미터 없이 안전하게 호출)
   const metaRes = await fetch(
-    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}?fields=id,name,description,images,owner(display_name),tracks(total),items(total)`,
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`,
     {
       headers: {
         'Authorization': `Bearer ${accessToken}`,
@@ -207,41 +207,47 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const plData = await metaRes.json();
   const totalTracks = plData.tracks?.total ?? plData.items?.total ?? 0;
 
-  // 2. offset / limit 기반 페이지 트랙 목록 조회 (/tracks 우선, 실패 시 /items fallback)
+  // 2. 페이지 트랙 목록 조회 (/items 우선 -> /tracks -> 기본 응답 내부 배열 슬라이싱 폴백)
   const query = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
   }).toString();
 
-  let itemsRes = await fetch(
-    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?${query}`,
+  let rawItems = null;
+  let resolvedTotal = totalTracks;
+
+  const itemsRes = await fetch(
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items?${query}`,
     {
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-      },
+      headers: { 'Authorization': `Bearer ${accessToken}` },
     }
   );
 
-  if (!itemsRes.ok) {
-    itemsRes = await fetch(
-      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items?${query}`,
+  if (itemsRes.ok) {
+    const itemsData = await itemsRes.json();
+    rawItems = itemsData.items || [];
+    if (typeof itemsData.total === 'number') resolvedTotal = itemsData.total;
+  } else {
+    const tracksRes = await fetch(
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?${query}`,
       {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-        },
+        headers: { 'Authorization': `Bearer ${accessToken}` },
       }
     );
+
+    if (tracksRes.ok) {
+      const tracksData = await tracksRes.json();
+      rawItems = tracksData.items || [];
+      if (typeof tracksData.total === 'number') resolvedTotal = tracksData.total;
+    } else {
+      const container = plData.items || plData.tracks || {};
+      const fullList = Array.isArray(container) ? container : (container.items || []);
+      rawItems = fullList.slice(offset, offset + limit);
+      if (!resolvedTotal) resolvedTotal = fullList.length;
+    }
   }
 
-  if (!itemsRes.ok) {
-    const errText = await itemsRes.text();
-    throw new Error(`Spotify Playlist Tracks Error (${itemsRes.status}): ${errText}`);
-  }
-
-  const itemsData = await itemsRes.json();
-  const rawItems = itemsData.items || [];
-
-  const tracks = rawItems
+  const tracks = (rawItems || [])
     .map((entry) => ({
       t: entry?.track || entry?.item || (entry?.type === 'track' ? entry : null),
       addedAt: entry?.added_at || null,
@@ -265,7 +271,7 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
     description: plData.description || '',
     image: plData.images?.[0]?.url || null,
     owner: plData.owner?.display_name || '',
-    totalTracks: itemsData.total ?? totalTracks,
+    totalTracks: resolvedTotal,
     limit,
     offset,
     tracks,
