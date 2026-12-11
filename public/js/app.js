@@ -139,6 +139,7 @@ function openOverrideModal(prefill = {}) {
 }
 
 // Syncs the local progress timer only when the server actually fetched a newer Spotify poll.
+// Syncs the local progress timer using the server's actual Spotify fetch timestamp.
 function syncHeroProgressAnchor(nowPlaying) {
   const signature = `${nowPlaying.originalArtist || ''}::${nowPlaying.originalTitle || ''}::${nowPlaying.durationMs || 0}`;
   const serverFetchedAt = Number(nowPlaying.fetchedAtMs || 0);
@@ -148,19 +149,21 @@ function syncHeroProgressAnchor(nowPlaying) {
     heroTrackSignature = signature;
     heroServerFetchedAtMs = serverFetchedAt;
     heroBaseProgressMs = incomingProgress;
-    heroClientAnchorMs = Date.now();
+    heroClientAnchorMs = serverFetchedAt > 0 ? serverFetchedAt : Date.now();
     heroLastRenderedProgressMs = incomingProgress;
     return;
   }
 
-  // Only re-anchor when the backend poller completed a fresh Spotify API check.
+  // Re-anchor whenever the backend poller completes a fresh Spotify API check.
   if (serverFetchedAt > 0 && serverFetchedAt !== heroServerFetchedAtMs) {
     heroServerFetchedAtMs = serverFetchedAt;
     heroBaseProgressMs = incomingProgress;
-    heroClientAnchorMs = Date.now();
-    // Allow explicit backward seek from Spotify, otherwise keep monotonic progress.
-    if (incomingProgress + 3000 < heroLastRenderedProgressMs) {
-      heroLastRenderedProgressMs = incomingProgress;
+    heroClientAnchorMs = serverFetchedAt;
+
+    // Snap immediately if drift exceeds 1.5s (covers both ahead drift and backward seeks).
+    const trueCurrentMs = incomingProgress + Math.max(0, Date.now() - serverFetchedAt);
+    if (Math.abs(trueCurrentMs - heroLastRenderedProgressMs) > 1500) {
+      heroLastRenderedProgressMs = trueCurrentMs;
     }
   }
 }
@@ -177,7 +180,14 @@ function tickHeroProgress() {
   const elapsedSinceAnchorMs =
     heroClientAnchorMs > 0 ? Math.max(0, Date.now() - heroClientAnchorMs) : 0;
   const estimatedMs = Math.min(durationMs, heroBaseProgressMs + elapsedSinceAnchorMs);
-  const displayProgressMs = Math.min(durationMs, Math.max(heroLastRenderedProgressMs, estimatedMs));
+
+  // Smooth 1s forward tick, snapping immediately if drift > 1.5s.
+  let displayProgressMs;
+  if (Math.abs(estimatedMs - heroLastRenderedProgressMs) > 1500) {
+    displayProgressMs = estimatedMs;
+  } else {
+    displayProgressMs = Math.min(durationMs, Math.max(heroLastRenderedProgressMs, estimatedMs));
+  }
   heroLastRenderedProgressMs = displayProgressMs;
 
   const pct = Math.min(100, Math.round((displayProgressMs / durationMs) * 100));
