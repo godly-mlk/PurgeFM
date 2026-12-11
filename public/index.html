@@ -12,10 +12,33 @@
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <nav class="top-navbar sticky-top">
+  <!-- Primary top navigation bar with Guy Fawkes emblem and view tabs -->
+  <nav class="top-navbar sticky-top" aria-label="Primary navigation">
     <div class="container main-container d-flex justify-content-between align-items-center">
       <div class="d-flex align-items-center gap-4">
-        <a class="navbar-brand m-0" href="/">Purge<span>FM</span></a>
+        <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2" href="/">
+          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--pink-accent);" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path
+                d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
+                fill="currentColor"
+                fill-opacity="0.16"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linejoin="round"
+              />
+              <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
+              <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
+              <path d="M32 23.5V34.5M29.2 35.5C30.3 36.4 33.7 36.4 34.8 35.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
+              <path d="M23.5 44.5C27.8 47.5 36.2 47.5 40.5 44.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+              <path d="M28.5 49.5C30.6 51.2 33.4 51.2 35.5 49.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span>Purge<span>FM</span></span>
+        </a>
         <div class="d-flex align-items-center gap-1">
           <a href="#" class="nav-link-custom active" id="tab-all">Recent Tracks</a>
           <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
@@ -32,6 +55,7 @@
     </div>
   </nav>
 
+  <!-- Main dashboard metrics, playlist sidebar, and scrobble/override panels -->
   <main class="container main-container py-4">
     <div class="summary-strip d-flex justify-content-between align-items-center mb-3">
       <div class="d-flex align-items-center gap-4">
@@ -126,6 +150,7 @@
     </div>
   </main>
 
+  <!-- Create/Edit modal for custom track, artist, and album override rules -->
   <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
@@ -136,24 +161,24 @@
         <div class="modal-body">
           <input type="hidden" id="rule-id" />
           <div class="mb-3">
-            <label class="form-label small fw-semibold text-secondary">Match Spotify Track Title</label>
+            <label for="rule-match-title" class="form-label small fw-semibold text-secondary">Match Spotify Track Title</label>
             <input type="text" class="form-control form-control-sm" id="rule-match-title" placeholder="e.g. 밤양갱 (Leave blank to match entire artist)" />
           </div>
           <div class="mb-3">
-            <label class="form-label small fw-semibold text-secondary">Match Spotify Artist</label>
+            <label for="rule-match-artist" class="form-label small fw-semibold text-secondary">Match Spotify Artist</label>
             <input type="text" class="form-control form-control-sm" id="rule-match-artist" placeholder="e.g. 비비 (BIBI)" />
           </div>
           <hr class="border-secondary-subtle my-3" />
           <div class="mb-3">
-            <label class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Track Title</label>
+            <label for="rule-target-title" class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Track Title</label>
             <input type="text" class="form-control form-control-sm" id="rule-target-title" placeholder="e.g. Bam Yang Gang (Leave blank to keep original)" />
           </div>
           <div class="mb-3">
-            <label class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Artist</label>
+            <label for="rule-target-artist" class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Artist</label>
             <input type="text" class="form-control form-control-sm" id="rule-target-artist" placeholder="e.g. BIBI (Leave blank to keep original)" />
           </div>
           <div class="mb-1">
-            <label class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Album</label>
+            <label for="rule-target-album" class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Album</label>
             <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-normalize)" />
           </div>
         </div>

@@ -7,14 +7,27 @@ const { Pool } = pg;
 
 let pool = null;
 
+// Enables SSL for remote databases (such as Neon) while disabling it for local hosts.
+function shouldUseSsl(connectionString) {
+  return !(
+    connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
+  );
+}
+
 if (process.env.DATABASE_URL) {
   pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl:
-      process.env.DATABASE_URL.includes('localhost') ||
-      process.env.DATABASE_URL.includes('127.0.0.1')
-        ? false
-        : { rejectUnauthorized: false },
+    ssl: shouldUseSsl(process.env.DATABASE_URL)
+      ? { rejectUnauthorized: false }
+      : false,
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+  });
+
+  // Prevent idle client disconnects from crashing the Node.js process.
+  pool.on('error', (err) => {
+    console.error('[ERROR] Unexpected PostgreSQL pool error:', err.message);
   });
 }
 
@@ -27,6 +40,16 @@ export async function query(text, params = []) {
     throw new Error('PostgreSQL pool is not initialized (missing DATABASE_URL).');
   }
   return pool.query(text, params);
+}
+
+export async function closeDatabase() {
+  if (!pool) return;
+  try {
+    await pool.end();
+    console.log('[INFO] PostgreSQL pool closed cleanly.');
+  } catch (err) {
+    console.warn('[WARN] Error closing PostgreSQL pool:', err.message);
+  }
 }
 
 export async function initDatabase() {

@@ -1,3 +1,16 @@
+const REQUEST_TIMEOUT_MS = 8000;
+const TOKEN_REFRESH_BUFFER_MS = 30000;
+
+let cachedUserAccessToken = null;
+let cachedUserTokenExpiresAtMs = 0;
+let inFlightUserTokenPromise = null;
+
+let cachedClientAccessToken = null;
+let cachedClientTokenExpiresAtMs = 0;
+let inFlightClientTokenPromise = null;
+
+const albumArtCache = new Map();
+
 function getBasicAuthHeader() {
   return Buffer.from(
     `${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`
@@ -26,7 +39,7 @@ export async function exchangeCodeForTokens(code) {
   const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: {
-      'Authorization': `Basic ${getBasicAuthHeader()}`,
+      Authorization: `Basic ${getBasicAuthHeader()}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: new URLSearchParams({
@@ -34,6 +47,7 @@ export async function exchangeCodeForTokens(code) {
       code,
       redirect_uri: process.env.SPOTIFY_REDIRECT_URI,
     }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!tokenResponse.ok) {
@@ -41,29 +55,104 @@ export async function exchangeCodeForTokens(code) {
     throw new Error(`Spotify Token Exchange Error (${tokenResponse.status}): ${errText}`);
   }
 
-  return tokenResponse.json();
-}
-
-export async function refreshAccessToken() {
-  const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Basic ${getBasicAuthHeader()}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: process.env.SPOTIFY_REFRESH_TOKEN,
-    }),
-  });
-
-  if (!tokenRes.ok) {
-    const errText = await tokenRes.text();
-    throw new Error(`Spotify Refresh Token Error (${tokenRes.status}): ${errText}`);
+  const tokenData = await tokenResponse.json();
+  if (tokenData.access_token) {
+    const expiresInSec = Number(tokenData.expires_in || 3600);
+    cachedUserAccessToken = tokenData.access_token;
+    cachedUserTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
   }
 
-  const { access_token } = await tokenRes.json();
-  return access_token;
+  return tokenData;
+}
+
+// Refreshes and caches the user access token while deduplicating concurrent requests.
+export async function refreshAccessToken(forceRefresh = false) {
+  const nowMs = Date.now();
+  if (
+    !forceRefresh &&
+    cachedUserAccessToken &&
+    nowMs < cachedUserTokenExpiresAtMs - TOKEN_REFRESH_BUFFER_MS
+  ) {
+    return cachedUserAccessToken;
+  }
+
+  if (inFlightUserTokenPromise) {
+    return inFlightUserTokenPromise;
+  }
+
+  inFlightUserTokenPromise = (async () => {
+    const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${getBasicAuthHeader()}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: process.env.SPOTIFY_REFRESH_TOKEN,
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text();
+      throw new Error(`Spotify Refresh Token Error (${tokenRes.status}): ${errText}`);
+    }
+
+    const tokenData = await tokenRes.json();
+    const expiresInSec = Number(tokenData.expires_in || 3600);
+    cachedUserAccessToken = tokenData.access_token;
+    cachedUserTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
+    return cachedUserAccessToken;
+  })();
+
+  try {
+    return await inFlightUserTokenPromise;
+  } finally {
+    inFlightUserTokenPromise = null;
+  }
+}
+
+// Retrieves and caches a Client Credentials token for catalog queries.
+async function getClientCredentialsToken() {
+  const nowMs = Date.now();
+  if (
+    cachedClientAccessToken &&
+    nowMs < cachedClientTokenExpiresAtMs - TOKEN_REFRESH_BUFFER_MS
+  ) {
+    return cachedClientAccessToken;
+  }
+
+  if (inFlightClientTokenPromise) {
+    return inFlightClientTokenPromise;
+  }
+
+  inFlightClientTokenPromise = (async () => {
+    const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${getBasicAuthHeader()}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ grant_type: 'client_credentials' }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    if (!tokenRes.ok) return null;
+    const data = await tokenRes.json();
+    if (!data.access_token) return null;
+
+    const expiresInSec = Number(data.expires_in || 3600);
+    cachedClientAccessToken = data.access_token;
+    cachedClientTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
+    return cachedClientAccessToken;
+  })();
+
+  try {
+    return await inFlightClientTokenPromise;
+  } finally {
+    inFlightClientTokenPromise = null;
+  }
 }
 
 export async function getCurrentlyPlaying() {
@@ -71,8 +160,9 @@ export async function getCurrentlyPlaying() {
 
   const playerRes = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
     headers: {
-      'Authorization': `Bearer ${accessToken}`,
+      Authorization: `Bearer ${accessToken}`,
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (playerRes.status === 204) {
@@ -93,7 +183,7 @@ export async function getCurrentlyPlaying() {
 
   const song = await playerRes.json();
 
-  // Guard against ads or podcasts where item is null
+  // Guard against ads or podcasts where item is null.
   if (!song.item) {
     return {
       isPlaying: song.is_playing ?? false,
@@ -115,25 +205,17 @@ export async function getCurrentlyPlaying() {
   };
 }
 
-// Query US market via Client Credentials to bypass regional Korean localization
+// Query US market via Client Credentials to bypass regional Korean localization.
 export async function getGlobalTrackTitle(trackId, isrc) {
-  const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Basic ${getBasicAuthHeader()}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({ grant_type: 'client_credentials' }),
-  });
+  const appToken = await getClientCredentialsToken();
+  if (!appToken) return null;
 
-  if (!tokenRes.ok) return null;
-  const { access_token: appToken } = await tokenRes.json();
-
-  // Search by ISRC first to handle albums with region-split track IDs
+  // Search by ISRC first to handle albums with region-split track IDs.
   if (isrc) {
     const searchUrl = `https://api.spotify.com/v1/search?q=isrc:${encodeURIComponent(isrc)}&type=track&market=US&limit=5`;
     const searchRes = await fetch(searchUrl, {
-      headers: { 'Authorization': `Bearer ${appToken}` },
+      headers: { Authorization: `Bearer ${appToken}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     if (searchRes.ok) {
@@ -146,7 +228,8 @@ export async function getGlobalTrackTitle(trackId, isrc) {
 
   if (trackId) {
     const res = await fetch(`https://api.spotify.com/v1/tracks/${trackId}?market=US`, {
-      headers: { 'Authorization': `Bearer ${appToken}` },
+      headers: { Authorization: `Bearer ${appToken}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (res.ok) {
       const data = await res.json();
@@ -162,8 +245,9 @@ export async function getUserPlaylists(limit = 50) {
 
   const res = await fetch(`https://api.spotify.com/v1/me/playlists?limit=${limit}`, {
     headers: {
-      'Authorization': `Bearer ${accessToken}`,
+      Authorization: `Bearer ${accessToken}`,
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -189,13 +273,14 @@ export async function getUserPlaylists(limit = 50) {
 export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const accessToken = await refreshAccessToken();
 
-  // 1. 플레이리스트 전체 메타데이터 조회 (fields 파라미터 없이 안전하게 호출)
+  // Fetch playlist metadata without fields filtering for broad compatibility.
   const metaRes = await fetch(
     `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`,
     {
       headers: {
-        'Authorization': `Bearer ${accessToken}`,
+        Authorization: `Bearer ${accessToken}`,
       },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }
   );
 
@@ -207,7 +292,7 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const plData = await metaRes.json();
   const totalTracks = plData.tracks?.total ?? plData.items?.total ?? 0;
 
-  // 2. 페이지 트랙 목록 조회 (/items 우선 -> /tracks -> 기본 응답 내부 배열 슬라이싱 폴백)
+  // Fetch paginated tracks with fallback across endpoint variants.
   const query = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
@@ -219,7 +304,8 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const itemsRes = await fetch(
     `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items?${query}`,
     {
-      headers: { 'Authorization': `Bearer ${accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }
   );
 
@@ -231,7 +317,8 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
     const tracksRes = await fetch(
       `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?${query}`,
       {
-        headers: { 'Authorization': `Bearer ${accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }
     );
 
@@ -241,7 +328,7 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
       if (typeof tracksData.total === 'number') resolvedTotal = tracksData.total;
     } else {
       const container = plData.items || plData.tracks || {};
-      const fullList = Array.isArray(container) ? container : (container.items || []);
+      const fullList = Array.isArray(container) ? container : container.items || [];
       rawItems = fullList.slice(offset, offset + limit);
       if (!resolvedTotal) resolvedTotal = fullList.length;
     }
@@ -277,7 +364,6 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
     tracks,
   };
 }
-const albumArtCache = new Map();
 
 export async function searchAlbumArt(artist, album) {
   if (!album) return null;
@@ -287,12 +373,13 @@ export async function searchAlbumArt(artist, album) {
   }
 
   try {
-    const token = await getAccessToken(); // services/spotify.js 내부의 기존 액세스 토큰 함수명과 맞춰줘!
+    const token = await refreshAccessToken();
     const q = artist ? `album:${album} artist:${artist}` : `album:${album}`;
     const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=album&market=US&limit=1`;
 
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     if (res.ok) {

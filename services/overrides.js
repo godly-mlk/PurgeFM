@@ -9,6 +9,10 @@ const DEFAULT_USER_ID = 'default';
 
 let overridesCache = [];
 
+function normalizeText(value) {
+  return typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim();
+}
+
 function mapRowToRule(row) {
   return {
     id: row.id,
@@ -49,6 +53,7 @@ export async function initOverridesStore() {
     );
 
     if (rows.length === 0) {
+      // Seed PostgreSQL once from legacy local JSON if the table is empty.
       const legacyRules = loadLocalFallback();
       for (const rule of legacyRules) {
         const id = rule.id || crypto.randomUUID();
@@ -59,11 +64,11 @@ export async function initOverridesStore() {
           [
             id,
             DEFAULT_USER_ID,
-            (rule.matchTitle || '').trim(),
-            (rule.matchArtist || '').trim(),
-            (rule.targetTitle || '').trim(),
-            (rule.targetArtist || '').trim(),
-            (rule.targetAlbum || '').trim(),
+            normalizeText(rule.matchTitle),
+            normalizeText(rule.matchArtist),
+            normalizeText(rule.targetTitle),
+            normalizeText(rule.targetArtist),
+            normalizeText(rule.targetAlbum),
             rule.createdAt || new Date().toISOString(),
           ]
         );
@@ -103,11 +108,11 @@ export async function createOverride({
 }) {
   const newRule = {
     id: crypto.randomUUID(),
-    matchTitle: matchTitle.trim(),
-    matchArtist: matchArtist.trim(),
-    targetTitle: targetTitle.trim(),
-    targetArtist: targetArtist.trim(),
-    targetAlbum: targetAlbum.trim(),
+    matchTitle: normalizeText(matchTitle),
+    matchArtist: normalizeText(matchArtist),
+    targetTitle: normalizeText(targetTitle),
+    targetArtist: normalizeText(targetArtist),
+    targetAlbum: normalizeText(targetAlbum),
     createdAt: new Date().toISOString(),
   };
 
@@ -146,11 +151,11 @@ export async function updateOverride(
   const current = overridesCache[idx];
   const next = {
     ...current,
-    matchTitle: matchTitle !== undefined ? matchTitle.trim() : current.matchTitle,
-    matchArtist: matchArtist !== undefined ? matchArtist.trim() : current.matchArtist,
-    targetTitle: targetTitle !== undefined ? targetTitle.trim() : current.targetTitle,
-    targetArtist: targetArtist !== undefined ? targetArtist.trim() : current.targetArtist,
-    targetAlbum: targetAlbum !== undefined ? targetAlbum.trim() : current.targetAlbum,
+    matchTitle: matchTitle !== undefined ? normalizeText(matchTitle) : current.matchTitle,
+    matchArtist: matchArtist !== undefined ? normalizeText(matchArtist) : current.matchArtist,
+    targetTitle: targetTitle !== undefined ? normalizeText(targetTitle) : current.targetTitle,
+    targetArtist: targetArtist !== undefined ? normalizeText(targetArtist) : current.targetArtist,
+    targetAlbum: targetAlbum !== undefined ? normalizeText(targetAlbum) : current.targetAlbum,
     updatedAt: new Date().toISOString(),
   };
 
@@ -197,10 +202,11 @@ export async function deleteOverride(id) {
   return true;
 }
 
+// Evaluates rules in order; at least one match criterion must be defined.
 export function findMatchingOverride(originalTitle, originalArtist) {
   const rules = getAllOverrides();
-  const normTitle = (originalTitle || '').trim().toLowerCase();
-  const normArtist = (originalArtist || '').trim().toLowerCase();
+  const normTitle = normalizeText(originalTitle).toLowerCase();
+  const normArtist = normalizeText(originalArtist).toLowerCase();
 
   return (
     rules.find((rule) => {

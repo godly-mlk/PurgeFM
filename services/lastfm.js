@@ -1,8 +1,12 @@
 import crypto from 'crypto';
 
 const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
+const REQUEST_TIMEOUT_MS = 8000;
 
-// Last.fm API signature requires alphabetical sorting of all params except 'format'
+// Prevents duplicate concurrent POST requests for the exact same scrobble payload.
+const inFlightScrobbles = new Map();
+
+// Last.fm API signature requires alphabetical sorting of all params except 'format'.
 function generateApiSignature(params) {
   const sortedKeys = Object.keys(params)
     .filter((key) => key !== 'format' && params[key] !== undefined && params[key] !== null)
@@ -13,6 +17,15 @@ function generateApiSignature(params) {
     process.env.LASTFM_SHARED_SECRET;
 
   return crypto.createHash('md5').update(signatureBase, 'utf8').digest('hex');
+}
+
+async function parseJsonSafely(res, contextLabel) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${contextLabel} returned non-JSON response (HTTP ${res.status})`);
+  }
 }
 
 export function getLastFmAuthUrl(callbackUrl) {
@@ -35,8 +48,10 @@ export async function getLastFmSession(token) {
   params.format = 'json';
 
   const query = new URLSearchParams(params);
-  const res = await fetch(`${LASTFM_API_URL}?${query.toString()}`);
-  const data = await res.json();
+  const res = await fetch(`${LASTFM_API_URL}?${query.toString()}`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  const data = await parseJsonSafely(res, 'Last.fm Session');
 
   if (data.error) {
     throw new Error(`Last.fm Session Error (${data.error}): ${data.message}`);
@@ -46,6 +61,10 @@ export async function getLastFmSession(token) {
 }
 
 export async function updateNowPlaying({ artist, track, album, durationSec }) {
+  if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
+    return { skipped: true };
+  }
+
   const params = {
     method: 'track.updateNowPlaying',
     api_key: process.env.LASTFM_API_KEY,
@@ -53,7 +72,7 @@ export async function updateNowPlaying({ artist, track, album, durationSec }) {
     artist,
     track,
     ...(album && { album }),
-    ...(durationSec && { duration: Math.floor(durationSec) }),
+    ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
   };
 
   params.api_sig = generateApiSignature(params);
@@ -63,39 +82,74 @@ export async function updateNowPlaying({ artist, track, album, durationSec }) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
-  return res.json();
-}
-
-export async function scrobbleTrack({ artist, track, album, timestampSec, durationSec }) {
-  const params = {
-    method: 'track.scrobble',
-    api_key: process.env.LASTFM_API_KEY,
-    sk: process.env.LASTFM_SESSION_KEY,
-    artist,
-    track,
-    timestamp: Math.floor(timestampSec || Date.now() / 1000),
-    ...(album && { album }),
-    ...(durationSec && { duration: Math.floor(durationSec) }),
-  };
-
-  params.api_sig = generateApiSignature(params);
-  params.format = 'json';
-
-  const res = await fetch(LASTFM_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(params),
-  });
-
-  const data = await res.json();
-
+  const data = await parseJsonSafely(res, 'Last.fm NowPlaying');
   if (data.error) {
-    throw new Error(`Last.fm Scrobble Error (${data.error}): ${data.message}`);
+    throw new Error(`Last.fm NowPlaying Error (${data.error}): ${data.message}`);
   }
 
   return data;
+}
+
+export async function scrobbleTrack({ artist, track, album, timestampSec, durationSec }) {
+  if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
+    throw new Error('Last.fm API key or session key is missing');
+  }
+
+  const normalizedTs = Math.floor(timestampSec || Date.now() / 1000);
+  const dedupeKey = `${(artist || '').trim().toLowerCase()}::${(track || '').trim().toLowerCase()}::${normalizedTs}`;
+
+  if (inFlightScrobbles.has(dedupeKey)) {
+    return inFlightScrobbles.get(dedupeKey);
+  }
+
+  const requestPromise = (async () => {
+    const params = {
+      method: 'track.scrobble',
+      api_key: process.env.LASTFM_API_KEY,
+      sk: process.env.LASTFM_SESSION_KEY,
+      artist,
+      track,
+      timestamp: normalizedTs,
+      ...(album && { album }),
+      ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
+    };
+
+    params.api_sig = generateApiSignature(params);
+    params.format = 'json';
+
+    const res = await fetch(LASTFM_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    const data = await parseJsonSafely(res, 'Last.fm Scrobble');
+
+    if (data.error) {
+      throw new Error(`Last.fm Scrobble Error (${data.error}): ${data.message}`);
+    }
+
+    const acceptedCount = Number(data?.scrobbles?.['@attr']?.accepted ?? 1);
+    const ignoredCount = Number(data?.scrobbles?.['@attr']?.ignored ?? 0);
+
+    return {
+      raw: data,
+      accepted: acceptedCount > 0 && ignoredCount === 0,
+      acceptedCount,
+      ignoredCount,
+    };
+  })();
+
+  inFlightScrobbles.set(dedupeKey, requestPromise);
+  try {
+    return await requestPromise;
+  } finally {
+    inFlightScrobbles.delete(dedupeKey);
+  }
 }
 
 export async function getRecentScrobbles(limit = 20) {
@@ -103,34 +157,44 @@ export async function getRecentScrobbles(limit = 20) {
   const username = process.env.LASTFM_USERNAME || 'NSWER4';
   if (!apiKey) return [];
 
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 200);
   const params = new URLSearchParams({
     method: 'user.getrecenttracks',
     user: username,
     api_key: apiKey,
-    limit: String(limit),
+    limit: String(safeLimit),
     format: 'json',
   });
 
-  const res = await fetch(`${LASTFM_API_URL}?${params.toString()}`);
+  const res = await fetch(`${LASTFM_API_URL}?${params.toString()}`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   if (!res.ok) return [];
 
-  const data = await res.json();
-  const tracks = data?.recenttracks?.track || [];
+  const data = await parseJsonSafely(res, 'Last.fm RecentTracks');
+  const rawTracks = data?.recenttracks?.track;
+  const tracks = Array.isArray(rawTracks) ? rawTracks : rawTracks ? [rawTracks] : [];
 
   return tracks
     .filter((t) => !t['@attr']?.nowplaying)
     .map((t) => {
-      const images = t.image || [];
-      const albumArt = images[2]?.['#text'] || images[3]?.['#text'] || null;
+      const images = Array.isArray(t.image) ? t.image : [];
+      const albumArt =
+        images.find((img) => img.size === 'extralarge')?.['#text'] ||
+        images.find((img) => img.size === 'large')?.['#text'] ||
+        images[2]?.['#text'] ||
+        null;
+
       const uts = Number(t.date?.uts || 0);
+      const validTs = Number.isFinite(uts) && uts > 0;
 
       return {
-        originalTitle: t.name,
-        normalizedTitle: t.name,
-        artist: t.artist?.['#text'] || '',
-        album: t.album?.['#text'] || '',
+        originalTitle: t.name || '',
+        normalizedTitle: t.name || '',
+        artist: typeof t.artist === 'string' ? t.artist : t.artist?.['#text'] || '',
+        album: typeof t.album === 'string' ? t.album : t.album?.['#text'] || '',
         albumArt: albumArt || null,
-        scrobbledAt: uts ? new Date(uts * 1000).toISOString() : new Date().toISOString(),
+        scrobbledAt: validTs ? new Date(uts * 1000).toISOString() : null,
       };
     });
 }

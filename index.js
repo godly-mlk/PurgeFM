@@ -1,29 +1,29 @@
 /**
-- ============================================================================
-- [PurgeFM - SaaS & Stabilization TODO Roadmap]
-- ============================================================================
+ * ============================================================================
+ * [PurgeFM - SaaS & Stabilization TODO Roadmap]
+ * ============================================================================
  *
-- [Phase 1: Core Bugfix & Custom Overrides]
-- - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
--            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
-- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track/album overrides.
+ * [Phase 1: Core Bugfix & Custom Overrides]
+ * - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
+ *            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
+ * - TODO(2): Implement CRUD API & dashboard UI for custom artist/track/album overrides.
  *
-- [Phase 2: Persistent Database (PostgreSQL / Neon)]
-- - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
-- - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
+ * [Phase 2: Persistent Database (PostgreSQL / Neon)]
+ * - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
+ * - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
  *
-- [Phase 3: Multi-User BYOK Auth & Security]
-- - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
--            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
-- - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
-- - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
+ * [Phase 3: Multi-User BYOK Auth & Security]
+ * - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
+ *            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
+ * - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
+ * - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
  *
-- [Phase 4: Multi-User Poller & Launch]
-- - TODO(8): Refactor background poller to iterate active DB users safely
--            (`Promise.allSettled` + rate-limit handling).
-- - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
--            & `.env.example`).
-- ============================================================================
+ * [Phase 4: Multi-User Poller & Launch]
+ * - TODO(8): Refactor background poller to iterate active DB users safely
+ *            (`Promise.allSettled` + rate-limit handling).
+ * - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
+ *            & `.env.example`).
+ * ============================================================================
  */
 
 import express from 'express';
@@ -69,6 +69,7 @@ const PORT = process.env.PORT || 3000;
 app.use(express.static('public'));
 app.use(express.json());
 
+// Generates a lightweight normalized preview for playlist tracks without extra external lookups.
 function previewNormalizePlaylistTrack(track) {
   const override = findMatchingOverride(track.localizedTitle, track.localizedArtist);
 
@@ -88,10 +89,17 @@ function previewNormalizePlaylistTrack(track) {
 app.get('/api/dashboard', (req, res) => {
   res.json(getDashboardState());
 });
+
 app.post('/api/scrobbles/sync', async (req, res) => {
-  const result = await syncScrobblesWithLastFm();
-  res.json(result);
+  try {
+    const result = await syncScrobblesWithLastFm();
+    res.json(result);
+  } catch (err) {
+    console.error('[ERROR] Failed to sync scrobbles with Last.fm:', err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
+
 app.delete('/api/scrobbles/:index', async (req, res) => {
   try {
     const result = await deleteScrobbleByIndex(req.params.index);
@@ -113,9 +121,9 @@ app.post('/api/overrides', async (req, res) => {
   try {
     const { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum } = req.body;
     if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist && !targetAlbum)) {
-      return res
-        .status(400)
-        .json({ error: 'Match criteria and at least one target field (title, artist, or album) are required.' });
+      return res.status(400).json({
+        error: 'Match criteria and at least one target field (title, artist, or album) are required.',
+      });
     }
     const created = await createOverride({
       matchTitle,
@@ -204,11 +212,11 @@ app.get('/callback', async (req, res) => {
   }
 
   try {
-    const tokenData = await exchangeCodeForTokens(code);
-    console.log('[INFO] Spotify OAuth tokens issued:', tokenData);
+    await exchangeCodeForTokens(code);
+    console.log('[INFO] Spotify OAuth tokens exchanged successfully.');
     res.send('Spotify authentication completed.');
   } catch (error) {
-    console.error('[ERROR] Token exchange failed:', error);
+    console.error('[ERROR] Token exchange failed:', error.message);
     res.status(500).send('Internal Server Error.');
   }
 });
@@ -230,7 +238,7 @@ app.get('/now-playing', async (req, res) => {
       musicbrainz: mbMetadata,
     });
   } catch (error) {
-    console.error('[ERROR] Failed to fetch playback:', error);
+    console.error('[ERROR] Failed to fetch playback:', error.message);
     const status = error.status || 500;
     res.status(status).json({ status, error: error.message || 'Failed to retrieve playback.' });
   }
@@ -251,10 +259,10 @@ app.get('/lastfm/callback', async (req, res) => {
 
   try {
     const session = await getLastFmSession(token);
-    console.log(`User: ${session.name} / LASTFM_SESSION_KEY=${session.key}`);
+    console.log(`[INFO] Last.fm session authenticated for user: ${session.name}`);
     res.send(`Last.fm auth success! User: ${session.name}`);
   } catch (error) {
-    console.error('[ERROR] Last.fm session failed:', error);
+    console.error('[ERROR] Last.fm session failed:', error.message);
     res.status(500).send(`Last.fm session error: ${error.message}`);
   }
 });
@@ -281,7 +289,7 @@ app.get('/scrobble-test', async (req, res) => {
       lastfmResponse: scrobbleResult,
     });
   } catch (error) {
-    console.error('[ERROR] Scrobble test failed:', error);
+    console.error('[ERROR] Scrobble test failed:', error.message);
     res.status(500).json({ error: error.message });
   }
 });
@@ -290,10 +298,20 @@ async function bootstrap() {
   const dbConnected = await initDatabase();
   await initOverridesStore(dbConnected);
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[INFO] PurgeFM listening on port ${PORT}`);
     startScrobblePoller(10000);
   });
+
+  const shutdown = (signal) => {
+    console.log(`[INFO] Received ${signal}. Shutting down PurgeFM cleanly...`);
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 bootstrap();
