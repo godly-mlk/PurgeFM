@@ -277,3 +277,35 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
     tracks,
   };
 }
+const albumArtCache = new Map();
+
+export async function searchAlbumArt(artist, album) {
+  if (!album) return null;
+  const cacheKey = `${(artist || '').toLowerCase()}::${album.toLowerCase()}`;
+  if (albumArtCache.has(cacheKey)) {
+    return albumArtCache.get(cacheKey);
+  }
+
+  try {
+    const token = await getAccessToken(); // services/spotify.js 내부의 기존 액세스 토큰 함수명과 맞춰줘!
+    const q = artist ? `album:${album} artist:${artist}` : `album:${album}`;
+    const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=album&market=US&limit=1`;
+
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const coverUrl = data?.albums?.items?.[0]?.images?.[0]?.url || null;
+      if (coverUrl) {
+        albumArtCache.set(cacheKey, coverUrl);
+        return coverUrl;
+      }
+    }
+  } catch (err) {
+    console.warn('[WARN] Spotify album art lookup failed:', err.message);
+  }
+
+  return null;
+}

@@ -17,6 +17,7 @@ let hasScrobbledCurrent = false;
 let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
 const MAX_HISTORY = 30;
+const albumArtCache = new Map();
 
 export function getDashboardState() {
   return {
@@ -25,6 +26,62 @@ export function getDashboardState() {
     nowPlaying: latestNowPlaying,
     history: scrobbleHistory,
   };
+}
+
+async function resolveOverrideAlbumArt(artist, album) {
+  if (!album) return null;
+  const cacheKey = `${(artist || '').trim().toLowerCase()}::${album.trim().toLowerCase()}`;
+  if (albumArtCache.has(cacheKey)) {
+    return albumArtCache.get(cacheKey);
+  }
+
+  let coverUrl = null;
+
+  // 1순위: Last.fm album.getInfo API
+  if (process.env.LASTFM_API_KEY && artist) {
+    try {
+      const lfmUrl = `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=${encodeURIComponent(
+        process.env.LASTFM_API_KEY
+      )}&artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}&format=json`;
+      const res = await fetch(lfmUrl);
+      if (res.ok) {
+        const data = await res.json();
+        const images = data?.album?.image || [];
+        const picked =
+          images.find((img) => img.size === 'extralarge')?.['#text'] ||
+          images.find((img) => img.size === 'large')?.['#text'] ||
+          '';
+        if (picked && !picked.includes('2a96cbd8b46e442fc41c2b86b821562f')) {
+          coverUrl = picked;
+        }
+      }
+    } catch (err) {
+      console.warn('[WARN] Last.fm album art lookup failed:', err.message);
+    }
+  }
+
+  // 2순위: iTunes Search API (고해상도 600x600 커버 백업)
+  if (!coverUrl) {
+    try {
+      const term = artist ? `${artist} ${album}` : album;
+      const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(
+        term
+      )}&entity=album&limit=1`;
+      const res = await fetch(itunesUrl);
+      if (res.ok) {
+        const data = await res.json();
+        const rawArt = data?.results?.[0]?.artworkUrl100;
+        if (rawArt) {
+          coverUrl = rawArt.replace('100x100bb', '600x600bb');
+        }
+      }
+    } catch (err) {
+      console.warn('[WARN] iTunes album art lookup failed:', err.message);
+    }
+  }
+
+  albumArtCache.set(cacheKey, coverUrl);
+  return coverUrl;
 }
 
 export async function resolveNormalizedTrack(track) {
@@ -79,10 +136,16 @@ export async function resolveNormalizedTrack(track) {
     finalTitle = formatToHyphenStyle(finalTitle);
   }
 
-  // 2) 앨범명 결정 (오버라이드 targetAlbum -> 병기 영문 추출 -> MusicBrainz 앨범명)
+  // 2) 앨범명 + 오버라이드된 앨범 커버 결정
   let finalAlbum = track.album || '';
+  let finalAlbumArt = track.albumArt || null;
+
   if (matchedRule?.targetAlbum) {
     finalAlbum = matchedRule.targetAlbum;
+    const overriddenCover = await resolveOverrideAlbumArt(finalArtist, finalAlbum);
+    if (overriddenCover) {
+      finalAlbumArt = overriddenCover;
+    }
   } else if (hasKoreanAlbum) {
     const extractedAlbum = extractEnglishFromBilingual(finalAlbum);
     if (!/[가-힣]/.test(extractedAlbum) && extractedAlbum !== finalAlbum) {
@@ -97,6 +160,7 @@ export async function resolveNormalizedTrack(track) {
     finalTitle,
     finalArtist,
     finalAlbum,
+    finalAlbumArt,
     mbMetadata,
     overridden: Boolean(matchedRule),
   };
@@ -163,11 +227,12 @@ async function pollPlayback() {
       return;
     }
 
-    const { finalTitle, finalArtist, finalAlbum } = await resolveNormalizedTrack(track);
+    const { finalTitle, finalArtist, finalAlbum, finalAlbumArt } =
+      await resolveNormalizedTrack(track);
 
     latestNowPlaying = {
       isPlaying: true,
-      albumArt: track.albumArt,
+      albumArt: finalAlbumArt,
       originalTitle: track.localizedTitle,
       originalArtist: track.localizedArtist,
       originalAlbum: track.album || '',
@@ -220,7 +285,7 @@ async function pollPlayback() {
         originalArtist: track.localizedArtist,
         artist: finalArtist,
         album: finalAlbum,
-        albumArt: track.albumArt,
+        albumArt: finalAlbumArt,
         scrobbledAt: new Date().toISOString(),
       };
 
