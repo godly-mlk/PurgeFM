@@ -208,29 +208,13 @@ function initApp() {
         targetEntry?.normalizedTitle
       );
 
-      const confirmMsg = lfmLibUrl
-        ? 'Remove this scrobble from PurgeFM and open its Last.fm library page to delete it there?'
-        : 'Remove this scrobble from PurgeFM?';
+      if (lfmLibUrl) {
+        window.open(lfmLibUrl, '_blank', 'noopener,noreferrer');
+      }
 
-      if (!confirm(confirmMsg)) return;
-
-      // Open window synchronously inside click handler to bypass browser popup blockers.
-      const popupTab = lfmLibUrl ? window.open('about:blank', '_blank') : null;
-
-      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' })
-        .then((res) => {
-          if (res.ok) {
-            if (popupTab && lfmLibUrl) {
-              popupTab.location.href = lfmLibUrl;
-            }
-            return updateFeed();
-          }
-          if (popupTab) popupTab.close();
-          return null;
-        })
-        .catch(() => {
-          if (popupTab) popupTab.close();
-        });
+      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' }).then(
+        (res) => (res.ok ? updateFeed() : null)
+      );
       return;
     }
 
