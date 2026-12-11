@@ -5,6 +5,8 @@ let playlistsData = [];
 let selectedPlaylistId = null;
 let selectedPlaylistDetail = null;
 let overrideModalInstance = null;
+let playlistPageOffset = 0;
+const PLAYLIST_PAGE_SIZE = 50;
 
 function encodeLastFm(str) {
   return encodeURIComponent(str.trim()).replace(/%20/g, '+');
@@ -53,6 +55,7 @@ function setView(mode) {
   if (mode !== 'playlist') {
     selectedPlaylistId = null;
     selectedPlaylistDetail = null;
+    playlistPageOffset = 0;
     renderPlaylistsSidebar();
   }
 
@@ -263,15 +266,19 @@ function renderPlaylistsSidebar() {
 function renderSelectedPlaylist() {
   if (!selectedPlaylistDetail) return;
   const feedEl = document.getElementById('track-feed');
+  const total = selectedPlaylistDetail.totalTracks || selectedPlaylistDetail.tracks.length;
+  const currentPage = Math.floor(playlistPageOffset / PLAYLIST_PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / PLAYLIST_PAGE_SIZE));
+
   document.getElementById('feed-heading').textContent =
-    `${selectedPlaylistDetail.name} (${selectedPlaylistDetail.tracks.length} tracks)`;
+    `${selectedPlaylistDetail.name} (${total} tracks · Page ${currentPage}/${totalPages})`;
 
   if (selectedPlaylistDetail.tracks.length === 0) {
     feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">This playlist has no tracks.</div>`;
     return;
   }
 
-  feedEl.innerHTML = selectedPlaylistDetail.tracks
+  const rowsHtml = selectedPlaylistDetail.tracks
     .map((t) =>
       renderTrackRow({
         albumArt: t.albumArt,
@@ -285,10 +292,38 @@ function renderSelectedPlaylist() {
       })
     )
     .join('');
+
+  const hasPrev = playlistPageOffset > 0;
+  const hasNext = playlistPageOffset + PLAYLIST_PAGE_SIZE < total;
+
+  const paginationHtml = totalPages > 1 ? `
+    <div class="d-flex justify-content-between align-items-center px-3 py-3 border-top border-secondary border-opacity-25">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary js-pl-page"
+        data-offset="${Math.max(0, playlistPageOffset - PLAYLIST_PAGE_SIZE)}"
+        ${hasPrev ? '' : 'disabled'}
+      >← Prev</button>
+
+      <span class="small" style="color: var(--text-muted);">
+        Showing ${playlistPageOffset + 1}–${Math.min(playlistPageOffset + selectedPlaylistDetail.tracks.length, total)} of ${total}
+      </span>
+
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary js-pl-page"
+        data-offset="${playlistPageOffset + PLAYLIST_PAGE_SIZE}"
+        ${hasNext ? '' : 'disabled'}
+      >Next →</button>
+    </div>
+  ` : '';
+
+  feedEl.innerHTML = rowsHtml + paginationHtml;
 }
 
-async function selectPlaylist(playlistId) {
+async function selectPlaylist(playlistId, offset = 0) {
   selectedPlaylistId = playlistId;
+  playlistPageOffset = offset;
   setView('playlist');
   renderPlaylistsSidebar();
 
@@ -297,10 +332,13 @@ async function selectPlaylist(playlistId) {
   feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">Fetching tracks from Spotify...</div>`;
 
   try {
-    const res = await fetch(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`);
+    const res = await fetch(
+      `/api/playlists/${encodeURIComponent(playlistId)}/tracks?limit=${PLAYLIST_PAGE_SIZE}&offset=${offset}`
+    );
     if (!res.ok) throw new Error('Failed to load playlist tracks');
     selectedPlaylistDetail = await res.json();
     renderSelectedPlaylist();
+    feedEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (err) {
     feedEl.innerHTML = `<div class="p-5 text-center small text-danger">Failed to load playlist tracks: ${escapeHtml(err.message)}</div>`;
   }
@@ -363,7 +401,7 @@ async function saveOverrideRule() {
   }
   await fetchOverrides();
   if (currentView === 'playlist' && selectedPlaylistId) {
-    await selectPlaylist(selectedPlaylistId);
+    await selectPlaylist(selectedPlaylistId, playlistPageOffset);
   }
 }
 
@@ -446,10 +484,17 @@ function initApp() {
   document.getElementById('playlist-list').addEventListener('click', (e) => {
     const item = e.target.closest('.playlist-item');
     if (!item) return;
-    selectPlaylist(item.dataset.playlistId);
+    selectPlaylist(item.dataset.playlistId, 0);
   });
 
   document.getElementById('track-feed').addEventListener('click', (e) => {
+    const pageBtn = e.target.closest('.js-pl-page');
+    if (pageBtn && !pageBtn.disabled && selectedPlaylistId) {
+      const nextOffset = parseInt(pageBtn.dataset.offset, 10) || 0;
+      selectPlaylist(selectedPlaylistId, nextOffset);
+      return;
+    }
+
     const btn = e.target.closest('.js-quick-override');
     if (!btn) return;
     openOverrideModal({

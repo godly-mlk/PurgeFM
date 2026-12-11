@@ -110,35 +110,26 @@ app.get('/api/playlists', async (req, res) => {
 
 app.get('/api/playlists/:id/tracks', async (req, res) => {
   try {
-    const playlist = await getPlaylistTracks(req.params.id);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
 
-    const enrichedTracks = playlist.tracks.map((track) => {
-      const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
-      let normalizedTitle = track.localizedTitle;
-      let normalizedArtist = track.localizedArtist;
-
-      if (matchedRule) {
-        normalizedTitle = matchedRule.targetTitle || track.localizedTitle;
-        normalizedArtist = matchedRule.targetArtist || track.localizedArtist;
-      } else if (/[가-힣]/.test(track.localizedTitle)) {
-        const extracted = extractEnglishFromBilingual(track.localizedTitle);
-        normalizedTitle = formatToHyphenStyle(extracted);
-      }
-
+    const detail = await getPlaylistTracks(req.params.id, limit, offset);
+    const normalizedTracks = detail.tracks.map((t) => {
+      const normalized = normalizeTrack(t);
       return {
-        ...track,
-        normalizedTitle,
-        normalizedArtist,
+        ...t,
+        normalizedTitle: normalized.title,
+        normalizedArtist: normalized.artist,
       };
     });
 
     res.json({
-      ...playlist,
-      tracks: enrichedTracks,
+      ...detail,
+      tracks: normalizedTracks,
     });
-  } catch (error) {
-    console.error('[ERROR] Failed to fetch playlist tracks:', error.message);
-    res.status(500).json({ error: error.message });
+  } catch (err) {
+    console.error('[ERROR] Failed to fetch playlist tracks:', err.message);
+    res.status(500).json({ error: err.message });
   }
 });
 

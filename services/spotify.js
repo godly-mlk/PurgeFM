@@ -186,31 +186,67 @@ export async function getUserPlaylists(limit = 50) {
     }));
 }
 
-export async function getPlaylistTracks(playlistId, limit = 100) {
+export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   const accessToken = await refreshAccessToken();
 
-  const plRes = await fetch(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}`, {
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-    },
-  });
+  // 1. 플레이리스트 기본 정보(이름, 커버, 총 곡 수) 조회
+  const metaRes = await fetch(
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}?fields=id,name,description,images,owner(display_name),tracks(total),items(total)`,
+    {
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    }
+  );
 
-  if (!plRes.ok) {
-    const errText = await plRes.text();
-    throw new Error(`Spotify Playlist Detail Error (${plRes.status}): ${errText}`);
+  if (!metaRes.ok) {
+    const errText = await metaRes.text();
+    throw new Error(`Spotify Playlist Meta Error (${metaRes.status}): ${errText}`);
   }
 
-  const plData = await plRes.json();
-  const rawContainer = plData.tracks || plData.items || {};
-  const items = Array.isArray(rawContainer) ? rawContainer : (rawContainer.items || []);
+  const plData = await metaRes.json();
+  const totalTracks = plData.tracks?.total ?? plData.items?.total ?? 0;
 
-  const tracks = items
+  // 2. offset / limit 기반 페이지 트랙 목록 조회 (/tracks 우선, 실패 시 /items fallback)
+  const query = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  }).toString();
+
+  let itemsRes = await fetch(
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?${query}`,
+    {
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (!itemsRes.ok) {
+    itemsRes = await fetch(
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items?${query}`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+        },
+      }
+    );
+  }
+
+  if (!itemsRes.ok) {
+    const errText = await itemsRes.text();
+    throw new Error(`Spotify Playlist Tracks Error (${itemsRes.status}): ${errText}`);
+  }
+
+  const itemsData = await itemsRes.json();
+  const rawItems = itemsData.items || [];
+
+  const tracks = rawItems
     .map((entry) => ({
       t: entry?.track || entry?.item || (entry?.type === 'track' ? entry : null),
       addedAt: entry?.added_at || null,
     }))
     .filter(({ t }) => t && (t.type === 'track' || t.name))
-    .slice(0, limit)
     .map(({ t, addedAt }) => ({
       trackId: t.id,
       localizedTitle: t.name,
@@ -229,7 +265,9 @@ export async function getPlaylistTracks(playlistId, limit = 100) {
     description: plData.description || '',
     image: plData.images?.[0]?.url || null,
     owner: plData.owner?.display_name || '',
-    totalTracks: plData.tracks?.total ?? plData.items?.total ?? tracks.length,
+    totalTracks: itemsData.total ?? totalTracks,
+    limit,
+    offset,
     tracks,
   };
 }
