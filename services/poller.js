@@ -20,6 +20,8 @@ let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
 const MAX_HISTORY = 30;
 const albumArtCache = new Map();
+const recentScrobbleCooldownMs = new Map();
+const SCROBBLE_COOLDOWN_WINDOW_MS = 120000;
 
 export function getDashboardState() {
   return {
@@ -264,6 +266,12 @@ export async function syncScrobblesWithLastFm() {
       const entryTs = new Date(entry.scrobbledAt).getTime();
       const entryKey = `${(entry.artist || '').trim().toLowerCase()}::${(entry.normalizedTitle || '').trim().toLowerCase()}`;
 
+      // Grace period for recently committed scrobbles so Last.fm indexing lag does not drop them.
+      if (Date.now() - entryTs < SCROBBLE_COOLDOWN_WINDOW_MS) {
+        kept.push(entry);
+        continue;
+      }
+
       if (oldestLfmTs !== Infinity && entryTs < oldestLfmTs - 120000) {
         kept.push(entry);
         continue;
@@ -318,8 +326,38 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
+function getCooldownKeys(session) {
+  const keys = [];
+  const metaKey = `${(session.finalArtist || '').trim().toLowerCase()}::${(session.finalTitle || '').trim().toLowerCase()}`;
+  if (metaKey !== '::') keys.push(metaKey);
+  if (session.trackId) keys.push(`track:${session.trackId}`);
+  return keys;
+}
+
+function isWithinScrobbleCooldown(session) {
+  const now = Date.now();
+  for (const [k, ts] of recentScrobbleCooldownMs.entries()) {
+    if (now - ts >= SCROBBLE_COOLDOWN_WINDOW_MS) {
+      recentScrobbleCooldownMs.delete(k);
+    }
+  }
+  return getCooldownKeys(session).some((k) => {
+    const prevTs = recentScrobbleCooldownMs.get(k);
+    return prevTs && now - prevTs < SCROBBLE_COOLDOWN_WINDOW_MS;
+  });
+}
+
+function markScrobbleCooldown(session) {
+  const now = Date.now();
+  for (const k of getCooldownKeys(session)) {
+    recentScrobbleCooldownMs.set(k, now);
+  }
+}
+
 // Guard against duplicate scrobbles across server restarts or rapid duplicate triggers.
 function isDuplicateOfLatestScrobble(session) {
+  if (isWithinScrobbleCooldown(session)) return true;
+
   const latest = scrobbleHistory[0];
   if (!latest) return false;
 
@@ -358,12 +396,14 @@ async function finalizeActiveSession(session) {
 
   if (isDuplicateOfLatestScrobble(session)) {
     console.log(
-      `[DUPLICATE GUARD] Ignored already-scrobbled track after restart: ${session.finalArtist} - ${session.finalTitle}`
+      `[DUPLICATE GUARD] Ignored duplicate scrobble within cooldown/window: ${session.finalArtist} - ${session.finalTitle}`
     );
     return;
   }
 
   try {
+    markScrobbleCooldown(session);
+
     await scrobbleTrack({
       artist: session.finalArtist,
       track: session.finalTitle,
@@ -428,7 +468,10 @@ async function pollPlayback() {
     const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } =
       await resolveNormalizedTrack(track);
 
-    const trackKey = `${track.trackId || ''}::${finalArtist}::${finalTitle}`;
+    // Anchor session identity to raw Spotify track ID / original metadata so rule edits do not split one play.
+    const trackKey =
+      track.trackId ||
+      `${(track.localizedArtist || '').trim().toLowerCase()}::${(track.localizedTitle || '').trim().toLowerCase()}`;
     const durationSec = (track.durationMs || 0) / 1000;
     const progressSec = (track.progressMs || 0) / 1000;
 
