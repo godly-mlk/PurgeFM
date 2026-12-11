@@ -437,6 +437,7 @@ async function pollPlayback() {
       album: finalAlbum,
       progressMs: track.progressMs,
       durationMs: track.durationMs,
+      fetchedAtMs: Date.now(),
     };
 
     if (!activeSession) {

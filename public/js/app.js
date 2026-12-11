@@ -8,6 +8,7 @@ let selectedPlaylistDetail = null;
 let overrideModalInstance = null;
 let byokModalInstance = null;
 let playlistPageOffset = 0;
+let heroClientSyncedAtMs = 0;
 const PLAYLIST_PAGE_SIZE = 50;
 
 // Inline Guy Fawkes mask SVG for empty states and missing album artwork.
@@ -108,7 +109,7 @@ function setView(mode) {
 
   if (!isOverrides && mode !== 'playlist') {
     document.getElementById('feed-heading').textContent =
-      mode === 'purged' ? 'Purged Tracks Only' : 'Recent Tracks';
+      mode === 'purged' ? 'Cleaned Titles Only' : 'Recent Scrobbles';
     if (latestData) renderDashboard(latestData);
   } else if (isOverrides) {
     renderOverridesList();
@@ -118,8 +119,8 @@ function setView(mode) {
 function openOverrideModal(prefill = {}) {
   document.getElementById('rule-id').value = prefill.id || '';
   document.getElementById('overrideModalTitle').textContent = prefill.id
-    ? 'Edit Override Rule'
-    : 'New Custom Override Rule';
+    ? 'Edit Custom Rule'
+    : 'New Custom Rule';
   document.getElementById('rule-match-title').value = prefill.matchTitle || '';
   document.getElementById('rule-match-artist').value = prefill.matchArtist || '';
   document.getElementById('rule-target-title').value = prefill.targetTitle || '';
@@ -130,7 +131,36 @@ function openOverrideModal(prefill = {}) {
   }
 }
 
-// Updates the top Hero DJ Deck with active Spotify track and 50% scrobble progress bar.
+// Updates the real-time progress bar and elapsed timer every second without extra API calls.
+function tickHeroProgress() {
+  const nowPlaying = latestData?.nowPlaying;
+  const progressWrapEl = document.getElementById('hero-progress-wrap');
+  if (!nowPlaying || !nowPlaying.isPlaying || !nowPlaying.durationMs) {
+    return;
+  }
+
+  const durationMs = Number(nowPlaying.durationMs || 0);
+  const baseProgressMs = Math.max(0, Number(nowPlaying.progressMs || 0));
+  const elapsedSinceSyncMs = heroClientSyncedAtMs > 0 ? Math.max(0, Date.now() - heroClientSyncedAtMs) : 0;
+  const interpolatedProgressMs = Math.min(durationMs, baseProgressMs + elapsedSinceSyncMs);
+
+  const pct = Math.min(100, Math.round((interpolatedProgressMs / durationMs) * 100));
+  const thresholdMs = Math.min(durationMs * 0.5, 240000);
+  const isReady = interpolatedProgressMs >= thresholdMs;
+
+  progressWrapEl.classList.remove('d-none');
+  document.getElementById('hero-time-elapsed').textContent = formatDuration(interpolatedProgressMs);
+  document.getElementById('hero-time-duration').textContent = formatDuration(durationMs);
+  document.getElementById('hero-progress-fill').style.width = `${pct}%`;
+
+  const threshEl = document.getElementById('hero-threshold-status');
+  threshEl.textContent = isReady
+    ? '✓ READY · SAVES WHEN TRACK ENDS'
+    : `${pct}% · SCROBBLES AT 50%`;
+  threshEl.classList.toggle('armed', isReady);
+}
+
+// Updates the top Now Playing card with active Spotify track and 50% scrobble progress bar.
 function renderHeroDeck(nowPlaying) {
   const deckEl = document.getElementById('now-playing-deck');
   const ambientEl = document.getElementById('hero-ambient-bg');
@@ -149,10 +179,10 @@ function renderHeroDeck(nowPlaying) {
     ambientEl.style.backgroundImage = '';
     coverWrapEl.innerHTML = `<div class="hero-cover-placeholder" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
     statePillEl.className = 'deck-pill idle';
-    statePillEl.textContent = 'STANDBY · NO SIGNAL';
+    statePillEl.textContent = 'NOT PLAYING';
     purgedPillEl.classList.add('d-none');
-    titleEl.textContent = 'Waiting for Spotify playback...';
-    artistLineEl.textContent = 'Start a track on Spotify to engage metadata purge & scrobble telemetry';
+    titleEl.textContent = 'Nothing playing on Spotify right now';
+    artistLineEl.textContent = 'Play a song on Spotify to automatically clean its title and scrobble to Last.fm';
     originalLineEl.classList.add('d-none');
     progressWrapEl.classList.add('d-none');
     overrideBtnEl.classList.add('d-none');
@@ -173,7 +203,7 @@ function renderHeroDeck(nowPlaying) {
 
   statePillEl.className = 'deck-pill live';
   statePillEl.innerHTML =
-    '<span class="eq-bars"><span></span><span></span><span></span><span></span></span> LIVE DECK';
+    '<span class="eq-bars"><span></span><span></span><span></span><span></span></span> NOW PLAYING';
 
   const titleChanged =
     nowPlaying.originalTitle && nowPlaying.originalTitle !== nowPlaying.normalizedTitle;
@@ -194,28 +224,14 @@ function renderHeroDeck(nowPlaying) {
 
   if (isPurged) {
     const srcLabel = titleChanged ? nowPlaying.originalTitle : nowPlaying.originalArtist;
-    originalLineEl.textContent = `was: ${srcLabel}`;
+    originalLineEl.textContent = `Original: ${srcLabel}`;
     originalLineEl.classList.remove('d-none');
   } else {
     originalLineEl.classList.add('d-none');
   }
 
-  const durationMs = Number(nowPlaying.durationMs || 0);
-  const progressMs = Math.min(durationMs, Math.max(0, Number(nowPlaying.progressMs || 0)));
-
-  if (durationMs > 0) {
-    const pct = Math.min(100, Math.round((progressMs / durationMs) * 100));
-    const thresholdThresholdMs = Math.min(durationMs * 0.5, 240000);
-    const isArmed = progressMs >= thresholdThresholdMs;
-
-    progressWrapEl.classList.remove('d-none');
-    document.getElementById('hero-time-elapsed').textContent = formatDuration(progressMs);
-    document.getElementById('hero-time-duration').textContent = formatDuration(durationMs);
-    document.getElementById('hero-progress-fill').style.width = `${pct}%`;
-
-    const threshEl = document.getElementById('hero-threshold-status');
-    threshEl.textContent = isArmed ? 'ARMED · WILL COMMIT ON END' : `${pct}% / 50% THRESHOLD`;
-    threshEl.classList.toggle('armed', isArmed);
+  if (Number(nowPlaying.durationMs || 0) > 0) {
+    tickHeroProgress();
   } else {
     progressWrapEl.classList.add('d-none');
   }
@@ -252,12 +268,12 @@ function renderTrackRow({
     ? ' <span style="color: var(--text-muted);">· ' + escapeHtml(album) + '</span>'
     : '';
   const purgedChipHtml = wasNormalized
-    ? '<span class="purged-chip">PURGED</span>'
+    ? '<span class="purged-chip">CLEANED</span>'
     : '';
   const wasLineHtml = wasNormalized
     ? '<div class="track-was-line text-truncate" title="Original: ' +
       escapeHtml(badgeSource) +
-      '">was: ' +
+      '">Original: ' +
       escapeHtml(badgeSource) +
       '</div>'
     : '';
@@ -269,7 +285,7 @@ function renderTrackRow({
     'data-target-title="' + escapeHtml(title) + '" ' +
     'data-target-artist="' + escapeHtml(artist) + '" ' +
     'data-target-album="' + escapeHtml(album || '') + '" ' +
-    'title="Edit or create custom override rule for this track">Edit</button>';
+    'title="Edit or create custom rule for this track">Edit</button>';
   const deleteScrobbleBtnHtml =
     historyIndex !== null
       ? '<button type="button" class="btn btn-sm row-action-btn row-action-delete js-delete-scrobble" ' +
@@ -356,7 +372,7 @@ function renderDashboard(data) {
   }
 
   if (rows.length === 0) {
-    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>No committed scrobbles yet. Tracks appear here once 50%+ played and finished/skipped.</div></div>`;
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>No scrobbles yet. Tracks appear here automatically once you listen past 50% and finish or skip.</div></div>`;
   } else {
     feedEl.innerHTML = rows.join('');
   }
@@ -406,7 +422,7 @@ function renderSelectedPlaylist() {
   const totalPages = Math.max(1, Math.ceil(total / PLAYLIST_PAGE_SIZE));
 
   document.getElementById('feed-heading').textContent =
-    `${selectedPlaylistDetail.name} (${total} · P.${currentPage}/${totalPages})`;
+    `${selectedPlaylistDetail.name} (${total} · Page ${currentPage}/${totalPages})`;
 
   if (selectedPlaylistDetail.tracks.length === 0) {
     feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">This playlist has no tracks.</div>`;
@@ -531,7 +547,7 @@ async function saveOverrideRule() {
 
   if (!res.ok) {
     const err = await res.json();
-    alert(err.error || 'Failed to save override rule.');
+    alert(err.error || 'Failed to save custom rule.');
     return;
   }
 
@@ -545,7 +561,7 @@ async function saveOverrideRule() {
 }
 
 async function deleteOverrideRule(id) {
-  if (!confirm('Delete this override rule?')) return;
+  if (!confirm('Delete this custom rule?')) return;
   const res = await fetch(`/api/overrides/${id}`, { method: 'DELETE' });
   if (res.ok) {
     await fetchOverrides();
@@ -576,7 +592,7 @@ async function fetchPlaylists() {
     document.getElementById('playlists-total').textContent = playlistsData.length;
     renderPlaylistsSidebar();
   } catch (err) {
-    listEl.innerHTML = `<div class="p-4 text-center small text-danger">Failed to load playlists. Try re-authenticating Spotify (/login).</div>`;
+    listEl.innerHTML = `<div class="p-4 text-center small text-danger">Failed to load playlists. Try reconnecting Spotify (/login).</div>`;
   }
 }
 
@@ -585,6 +601,7 @@ async function updateFeed() {
     const res = await fetch('/api/dashboard');
     if (!res.ok) throw new Error('API Error');
     latestData = await res.json();
+    heroClientSyncedAtMs = Date.now();
 
     document.getElementById('status-dot').className = 'pulse-dot';
     document.getElementById('status-text').textContent = 'LIVE · 10S';
@@ -705,6 +722,7 @@ function initApp() {
   fetchPlaylists();
   updateFeed();
   setInterval(updateFeed, 5000);
+  setInterval(tickHeroProgress, 1000);
 }
 
 if (document.readyState === 'loading') {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PurgeFM · Telemetry Deck</title>
+  <title>PurgeFM · Auto-Scrobble Dashboard</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -41,17 +41,17 @@
         </a>
 
         <div class="d-flex align-items-center gap-1">
-          <a href="#" class="nav-link-custom active" id="tab-all">Recent Feed</a>
-          <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
+          <a href="#" class="nav-link-custom active" id="tab-all">Recent Scrobbles</a>
+          <a href="#" class="nav-link-custom" id="tab-purged">Cleaned Only</a>
           <a href="#" class="nav-link-custom" id="tab-overrides">
-            Overrides <span id="override-count-badge" class="nav-counter ms-1">0</span>
+            Custom Rules <span id="override-count-badge" class="nav-counter ms-1">0</span>
           </a>
         </div>
       </div>
 
       <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)">
-          <span class="mono-tag">BYOK</span> Keys
+          <span class="mono-tag">API</span> Keys
         </button>
         <div class="status-badge">
           <span id="status-dot" class="pulse-dot"></span>
@@ -61,10 +61,10 @@
     </div>
   </nav>
 
-  <!-- Main DJ Deck & Telemetry Layout -->
+  <!-- Main Now Playing & Scrobble Workspace -->
   <main class="container main-container py-4">
-    <!-- Hero Now Playing Deck -->
-    <section id="now-playing-deck" class="hero-deck mb-3" aria-label="Now playing deck">
+    <!-- Hero Now Playing Card -->
+    <section id="now-playing-deck" class="hero-deck mb-3" aria-label="Now playing">
       <div id="hero-ambient-bg" class="hero-ambient-bg"></div>
       <div class="hero-deck-inner">
         <div class="d-flex align-items-center gap-3 flex-grow-1 overflow-hidden">
@@ -90,16 +90,16 @@
 
           <div class="flex-grow-1 overflow-hidden">
             <div class="d-flex align-items-center gap-2 mb-1">
-              <span id="hero-state-pill" class="deck-pill idle">STANDBY · NO SIGNAL</span>
-              <span id="hero-purged-pill" class="purged-chip d-none">PURGED</span>
+              <span id="hero-state-pill" class="deck-pill idle">NOT PLAYING</span>
+              <span id="hero-purged-pill" class="purged-chip d-none">CLEANED</span>
             </div>
 
             <div class="d-flex align-items-baseline gap-2 overflow-hidden">
-              <h1 id="hero-title" class="hero-title text-truncate m-0">Waiting for Spotify playback...</h1>
+              <h1 id="hero-title" class="hero-title text-truncate m-0">Nothing playing on Spotify right now</h1>
             </div>
 
             <div id="hero-artist-line" class="hero-artist text-truncate">
-              Start a track on Spotify to engage metadata purge &amp; scrobble telemetry
+              Play a song on Spotify to automatically clean its title and scrobble to Last.fm
             </div>
 
             <div id="hero-original-line" class="hero-original text-truncate d-none"></div>
@@ -108,12 +108,12 @@
             <div id="hero-progress-wrap" class="hero-progress-wrap mt-2 d-none">
               <div class="d-flex justify-content-between align-items-center mb-1">
                 <span id="hero-time-elapsed" class="mono-time">0:00</span>
-                <span id="hero-threshold-status" class="mono-threshold">50% COMMIT THRESHOLD</span>
+                <span id="hero-threshold-status" class="mono-threshold">SCROBBLES AT 50%</span>
                 <span id="hero-time-duration" class="mono-time">0:00</span>
               </div>
               <div class="deck-progress-track">
                 <div id="hero-progress-fill" class="deck-progress-fill" style="width: 0%;"></div>
-                <div class="deck-threshold-marker" title="50% Scrobble Commit Point"></div>
+                <div class="deck-threshold-marker" title="50% Scrobble Point"></div>
               </div>
             </div>
           </div>
@@ -122,28 +122,28 @@
         <div class="hero-actions d-flex flex-column align-items-end justify-content-between gap-2 flex-shrink-0">
           <div class="d-flex align-items-center gap-2">
             <button type="button" class="btn btn-sm btn-deck-ghost d-none" id="btn-hero-override">
-              Override Rule
+              Custom Rule
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Telemetry KPI Strip -->
-    <section class="telemetry-grid mb-3" aria-label="Session telemetry">
+    <!-- Summary Stats Strip -->
+    <section class="telemetry-grid mb-3" aria-label="Session summary">
       <div class="telemetry-cell">
-        <div class="telemetry-label">SESSION SCROBBLES</div>
+        <div class="telemetry-label">RECENT SCROBBLES</div>
         <div class="d-flex align-items-baseline justify-content-between">
           <div id="scrobble-total" class="telemetry-value">0</div>
-          <span class="telemetry-unit">COMMITTED</span>
+          <span class="telemetry-unit">SAVED</span>
         </div>
       </div>
 
       <div class="telemetry-cell accent">
-        <div class="telemetry-label">TITLES PURGED</div>
+        <div class="telemetry-label">TITLES CLEANED</div>
         <div class="d-flex align-items-baseline justify-content-between">
           <div id="purged-total" class="telemetry-value pink">0</div>
-          <span class="telemetry-unit">NORMALIZED</span>
+          <span class="telemetry-unit">CLEANED</span>
         </div>
       </div>
 
@@ -151,7 +151,7 @@
         <div class="telemetry-label">PLAYLISTS</div>
         <div class="d-flex align-items-baseline justify-content-between">
           <div id="playlists-total" class="telemetry-value">0</div>
-          <span class="telemetry-unit">INDEXED</span>
+          <span class="telemetry-unit">LOADED</span>
         </div>
       </div>
 
@@ -173,7 +173,7 @@
       </div>
     </section>
 
-    <!-- Dual-deck workspace: Playlist Rail + Scrobble Feed -->
+    <!-- Dual-column workspace: Playlist Sidebar + Scrobble History -->
     <div class="row g-3 align-items-start">
       <div class="col-12 col-lg-4">
         <div class="playlist-sidebar">
@@ -188,8 +188,8 @@
               type="text"
               id="playlist-search-input"
               class="form-control form-control-sm deck-search-input"
-              placeholder="Filter playlists..."
-              aria-label="Filter playlists"
+              placeholder="Search playlists..."
+              aria-label="Search playlists"
             />
           </div>
           <div id="playlist-list" class="playlist-scroll">
@@ -205,15 +205,15 @@
           <div class="tracklist-header d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center gap-2 overflow-hidden">
               <span id="feed-heading" class="deck-section-title text-truncate">
-                Recent Tracks
+                Recent Scrobbles
               </span>
             </div>
             <div class="d-flex align-items-center gap-2 flex-shrink-0">
               <button type="button" class="btn btn-sm btn-deck-ghost py-0 px-2 d-none" id="btn-back-recent" style="font-size: 0.72rem;">
-                ← Recent Feed
+                ← Recent Scrobbles
               </button>
               <span id="feed-subtext" class="mono-subtext">
-                AUTO-POLL · 5S
+                AUTO-REFRESH · 5S
               </span>
             </div>
           </div>
@@ -227,13 +227,13 @@
 
         <div id="overrides-panel" class="tracklist-card d-none">
           <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <span class="deck-section-title">Custom Override Rules</span>
-            <span class="mono-subtext">PRIORITY OVER AUTO-PARSE</span>
+            <span class="deck-section-title">Custom Rules</span>
+            <span class="mono-subtext">OVERRIDES AUTO-CLEAN</span>
           </div>
 
           <div id="overrides-list">
             <div class="p-5 text-center small" style="color: var(--text-muted);">
-              No custom override rules configured.
+              No custom rules configured.
             </div>
           </div>
         </div>
@@ -241,12 +241,12 @@
     </div>
   </main>
 
-  <!-- Create/Edit modal for custom track, artist, and album override rules -->
+  <!-- Create/Edit modal for custom track, artist, and album rules -->
   <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header border-secondary-subtle">
-          <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">New Custom Override Rule</h5>
+          <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">New Custom Rule</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
@@ -270,7 +270,7 @@
           </div>
           <div class="mb-1">
             <label for="rule-target-album" class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Album</label>
-            <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-normalize)" />
+            <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-clean)" />
           </div>
         </div>
         <div class="modal-footer border-secondary-subtle">
@@ -281,17 +281,17 @@
     </div>
   </div>
 
-  <!-- BYOK Keys Preview Modal -->
+  <!-- Personal API Keys Modal -->
   <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header border-secondary-subtle">
-          <h5 class="modal-title fw-bold fs-6">BYOK · Personal API Credentials</h5>
+          <h5 class="modal-title fw-bold fs-6">Personal API Keys (BYOK)</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <p class="small mb-3" style="color: var(--text-secondary);">
-            Connect your own Spotify Developer App and Last.fm API credentials to run PurgeFM independently without user quota limits.
+            Connect your own Spotify Developer App and Last.fm API credentials to run PurgeFM independently without user limits.
           </p>
           <div class="p-3 rounded mb-2" style="background: var(--bg-body); border: 1px solid var(--border-color);">
             <div class="small fw-bold text-white mb-1">Active Host Mode</div>
