@@ -1,29 +1,29 @@
 /**
- * ============================================================================
- * [PurgeFM - SaaS & Stabilization TODO Roadmap]
- * ============================================================================
+- ============================================================================
+- [PurgeFM - SaaS & Stabilization TODO Roadmap]
+- ============================================================================
  *
- * [Phase 1: Core Bugfix & Custom Overrides]
- * - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
- *            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
- * - TODO(2): Implement CRUD API & dashboard UI for custom artist/track overrides.
+- [Phase 1: Core Bugfix & Custom Overrides]
+- - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
+-            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
+- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track overrides.
  *
- * [Phase 2: Persistent Database (MongoDB Atlas)]
- * - TODO(3): Migrate from ephemeral in-memory storage to MongoDB Atlas (Mongoose).
- * - TODO(4): Set up multi-tenant collections: `users`, `scrobbles`, `overrides`.
+- [Phase 2: Persistent Database (MongoDB Atlas)]
+- - TODO(3): Migrate from ephemeral in-memory storage to MongoDB Atlas (Mongoose).
+- - TODO(4): Set up multi-tenant collections: `users`, `scrobbles`, `overrides`.
  *
- * [Phase 3: Multi-User BYOK Auth & Security]
- * - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
- *            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
- * - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
- * - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
+- [Phase 3: Multi-User BYOK Auth & Security]
+- - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
+-            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
+- - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
+- - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
  *
- * [Phase 4: Multi-User Poller & Launch]
- * - TODO(8): Refactor background poller to iterate active DB users safely
- *            (`Promise.allSettled` + rate-limit handling).
- * - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
- *            & `.env.example`).
- * ============================================================================
+- [Phase 4: Multi-User Poller & Launch]
+- - TODO(8): Refactor background poller to iterate active DB users safely
+-            (`Promise.allSettled` + rate-limit handling).
+- - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
+-            & `.env.example`).
+- ============================================================================
  */
 
 import express from 'express';
@@ -64,6 +64,24 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.static('public'));
 app.use(express.json());
+
+function previewNormalizePlaylistTrack(track) {
+  const override = findMatchingOverride(track.localizedTitle, track.localizedArtist);
+  if (override) {
+    return {
+      title: override.targetTitle || track.localizedTitle,
+      artist: override.targetArtist || track.localizedArtist,
+    };
+  }
+
+  const extractedTitle = extractEnglishFromBilingual(track.localizedTitle) || track.localizedTitle;
+  const extractedArtist = extractEnglishFromBilingual(track.localizedArtist) || track.localizedArtist;
+
+  return {
+    title: formatToHyphenStyle(extractedTitle),
+    artist: extractedArtist,
+  };
+}
 
 app.get('/api/dashboard', (req, res) => {
   res.json(getDashboardState());
@@ -115,7 +133,7 @@ app.get('/api/playlists/:id/tracks', async (req, res) => {
 
     const detail = await getPlaylistTracks(req.params.id, limit, offset);
     const normalizedTracks = detail.tracks.map((t) => {
-      const normalized = normalizeTrack(t);
+      const normalized = previewNormalizePlaylistTrack(t);
       return {
         ...t,
         normalizedTitle: normalized.title,
