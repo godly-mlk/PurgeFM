@@ -86,13 +86,15 @@ export async function lookupMetadataByIsrc(isrc) {
 export function extractEnglishFromBilingual(title) {
   if (!title) return title;
 
-  const splitBilingualMatch = title.match(
-    /^(.*?[가-힣]+(?:\s*\([^)]*[가-힣]+[^)]*\))?)\s+([A-Za-z0-9][A-Za-z0-9\s'’".,!?&\-:/()]+)$/
-  );
-  if (splitBilingualMatch) {
-    const englishPart = splitBilingualMatch[2].trim();
-    if (!/[가-힣]/.test(englishPart) && /[A-Za-z]/.test(englishPart)) {
-      return englishPart;
+  const lastKoreanIdx = title.search(/[가-힣](?=[^가-힣]*$)/);
+  if (lastKoreanIdx !== -1) {
+    let tail = title.slice(lastKoreanIdx + 1);
+    tail = tail.replace(/^[^A-Za-z0-9(]*\)\s*/, '').trim();
+
+    if (tail && !/[가-힣]/.test(tail) && /[A-Za-z]/.test(tail)) {
+      if (!(tail.startsWith('(') && tail.endsWith(')'))) {
+        return tail;
+      }
     }
   }
 
