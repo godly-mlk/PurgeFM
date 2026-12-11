@@ -13,6 +13,7 @@ const DEFAULT_USER_ID = 'default';
 let currentTrackKey = null;
 let startedAtSec = null;
 let hasScrobbledCurrent = false;
+let lastSyncAtMs = 0;
 
 let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
@@ -37,7 +38,6 @@ async function resolveOverrideAlbumArt(artist, album) {
 
   let coverUrl = null;
 
-  // 1순위: Last.fm album.getInfo API
   if (process.env.LASTFM_API_KEY && artist) {
     try {
       const lfmUrl = `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=${encodeURIComponent(
@@ -60,7 +60,6 @@ async function resolveOverrideAlbumArt(artist, album) {
     }
   }
 
-  // 2순위: iTunes Search API (고해상도 600x600 커버 백업)
   if (!coverUrl) {
     try {
       const term = artist ? `${artist} ${album}` : album;
@@ -103,7 +102,6 @@ export async function resolveNormalizedTrack(track) {
     }
   }
 
-  // 1) 제목 & 아티스트 결정
   let finalTitle = track.localizedTitle;
   let finalArtist = hasKoreanArtist
     ? mbMetadata?.artist || track.localizedArtist
@@ -136,7 +134,6 @@ export async function resolveNormalizedTrack(track) {
     finalTitle = formatToHyphenStyle(finalTitle);
   }
 
-  // 2) 앨범명 + 오버라이드된 앨범 커버 결정
   let finalAlbum = track.album || '';
   let finalAlbumArt = track.albumArt || null;
 
@@ -195,7 +192,7 @@ async function loadScrobblesFromDb() {
   if (!isDbEnabled()) return [];
   try {
     const { rows } = await query(
-      `SELECT original_title, normalized_title, artist, album, album_art, scrobbled_at
+      `SELECT id, original_title, normalized_title, artist, album, album_art, scrobbled_at
        FROM scrobbles
        WHERE user_id = $1
        ORDER BY scrobbled_at DESC
@@ -203,6 +200,7 @@ async function loadScrobblesFromDb() {
       [DEFAULT_USER_ID, MAX_HISTORY]
     );
     return rows.map((r) => ({
+      dbId: r.id,
       originalTitle: r.original_title,
       normalizedTitle: r.normalized_title,
       artist: r.artist,
@@ -216,8 +214,95 @@ async function loadScrobblesFromDb() {
   }
 }
 
+export async function syncScrobblesWithLastFm() {
+  try {
+    const lfmRecent = await getRecentScrobbles(MAX_HISTORY);
+    if (!Array.isArray(lfmRecent)) return { removed: 0, total: scrobbleHistory.length };
+
+    lastSyncAtMs = Date.now();
+
+    // Last.fm에 현재 존재하는 (아티스트::제목)과 타임스탬프 목록 구성
+    const lfmPool = lfmRecent.map((item) => ({
+      key: `${(item.artist || '').trim().toLowerCase()}::${(item.normalizedTitle || '').trim().toLowerCase()}`,
+      tsMs: item.scrobbledAt ? new Date(item.scrobbledAt).getTime() : 0,
+      matched: false,
+    }));
+
+    const oldestLfmTs = lfmPool.reduce(
+      (min, cur) => (cur.tsMs > 0 && cur.tsMs < min ? cur.tsMs : min),
+      Infinity
+    );
+
+    const kept = [];
+    const deletedEntries = [];
+
+    for (const entry of scrobbleHistory) {
+      const entryTs = new Date(entry.scrobbledAt).getTime();
+      const entryKey = `${(entry.artist || '').trim().toLowerCase()}::${(entry.normalizedTitle || '').trim().toLowerCase()}`;
+
+      // Last.fm 조회 윈도우(최신 30곡)보다 더 오래된 기록은 삭제 여부 단정 불가하므로 유지
+      if (oldestLfmTs !== Infinity && entryTs < oldestLfmTs - 120000) {
+        kept.push(entry);
+        continue;
+      }
+
+      // 같은 곡 + ±3분 이내 타임스탬프가 Last.fm에 살아있는지 매칭 (중복 재생 2회 중 1회 삭제도 정확히 감지)
+      const matchIdx = lfmPool.findIndex(
+        (cand) =>
+          !cand.matched &&
+          cand.key === entryKey &&
+          Math.abs(cand.tsMs - entryTs) <= 180000
+      );
+
+      if (matchIdx !== -1) {
+        lfmPool[matchIdx].matched = true;
+        kept.push(entry);
+      } else {
+        deletedEntries.push(entry);
+      }
+    }
+
+    if (deletedEntries.length > 0) {
+      scrobbleHistory.length = 0;
+      scrobbleHistory.push(...kept);
+
+      if (isDbEnabled()) {
+        for (const del of deletedEntries) {
+          if (del.dbId) {
+            await query(`DELETE FROM scrobbles WHERE id = $1 AND user_id = $2`, [
+              del.dbId,
+              DEFAULT_USER_ID,
+            ]);
+          } else {
+            await query(
+              `DELETE FROM scrobbles
+               WHERE user_id = $1
+                 AND LOWER(artist) = LOWER($2)
+                 AND LOWER(normalized_title) = LOWER($3)
+                 AND ABS(EXTRACT(EPOCH FROM (scrobbled_at - $4::timestamptz))) <= 180`,
+              [DEFAULT_USER_ID, del.artist, del.normalizedTitle, del.scrobbledAt]
+            );
+          }
+        }
+      }
+
+      console.log(`[SYNC] Removed ${deletedEntries.length} deleted scrobble(s) from PurgeFM & DB.`);
+    }
+
+    return { removed: deletedEntries.length, total: scrobbleHistory.length };
+  } catch (err) {
+    console.warn('[WARN] Last.fm scrobble sync failed:', err.message);
+    return { removed: 0, total: scrobbleHistory.length, error: err.message };
+  }
+}
+
 async function pollPlayback() {
   try {
+    // 60초마다 Last.fm과 자동 동기화 (삭제된 스크로블 감지)
+    if (Date.now() - lastSyncAtMs >= 60000) {
+      await syncScrobblesWithLastFm();
+    }
+
     const track = await getCurrentlyPlaying();
 
     if (!track.isPlaying || !track.localizedTitle) {
@@ -310,6 +395,7 @@ export async function startScrobblePoller(intervalMs = 10000) {
   if (dbHistory.length > 0) {
     scrobbleHistory.push(...dbHistory);
     console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from PostgreSQL`);
+    await syncScrobblesWithLastFm();
   } else {
     try {
       const initialTracks = await getRecentScrobbles(20);

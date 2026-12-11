@@ -45,6 +45,7 @@ import {
   startScrobblePoller,
   getDashboardState,
   resolveNormalizedTrack,
+  syncScrobblesWithLastFm,
 } from './services/poller.js';
 import {
   initOverridesStore,
@@ -85,6 +86,10 @@ function previewNormalizePlaylistTrack(track) {
 
 app.get('/api/dashboard', (req, res) => {
   res.json(getDashboardState());
+});
+app.post('/api/scrobbles/sync', async (req, res) => {
+  const result = await syncScrobblesWithLastFm();
+  res.json(result);
 });
 
 app.get('/api/overrides', (req, res) => {

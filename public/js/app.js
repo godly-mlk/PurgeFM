@@ -498,6 +498,21 @@ function initApp() {
   document.getElementById('btn-new-rule').addEventListener('click', () => openOverrideModal());
   document.getElementById('btn-save-rule').addEventListener('click', saveOverrideRule);
 
+  const syncBtn = document.getElementById('btn-sync-scrobbles');
+  if (syncBtn) {
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      syncBtn.textContent = 'Syncing...';
+      try {
+        await fetch('/api/scrobbles/sync', { method: 'POST' });
+        await updateFeed();
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = '↻ Sync';
+      }
+    });
+  }
+
   document.getElementById('playlist-list').addEventListener('click', (e) => {
     const item = e.target.closest('.playlist-item');
     if (!item) return;
