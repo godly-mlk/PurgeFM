@@ -1,6 +1,9 @@
 let currentView = 'all';
 let latestData = null;
 let overridesData = [];
+let playlistsData = [];
+let selectedPlaylistId = null;
+let selectedPlaylistDetail = null;
 let overrideModalInstance = null;
 
 function encodeLastFm(str) {
@@ -15,6 +18,14 @@ function buildLastFmTrackUrl(artist, track) {
 function buildLastFmArtistUrl(artist) {
   if (!artist) return '#';
   return `https://www.last.fm/music/${encodeLastFm(artist)}`;
+}
+
+function formatDuration(ms) {
+  if (!ms) return '';
+  const totalSec = Math.floor(ms / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = String(totalSec % 60).padStart(2, '0');
+  return `${min}:${sec}`;
 }
 
 function timeAgo(isoString) {
@@ -39,6 +50,12 @@ function escapeHtml(str) {
 function setView(mode) {
   currentView = mode;
 
+  if (mode !== 'playlist') {
+    selectedPlaylistId = null;
+    selectedPlaylistDetail = null;
+    renderPlaylistsSidebar();
+  }
+
   document.getElementById('tab-all').classList.toggle('active', mode === 'all');
   document.getElementById('tab-purged').classList.toggle('active', mode === 'purged');
   document.getElementById('tab-overrides').classList.toggle('active', mode === 'overrides');
@@ -47,11 +64,22 @@ function setView(mode) {
   document.getElementById('tracks-panel').classList.toggle('d-none', isOverrides);
   document.getElementById('overrides-panel').classList.toggle('d-none', !isOverrides);
 
-  if (!isOverrides) {
+  const backBtn = document.getElementById('btn-back-recent');
+  const subText = document.getElementById('feed-subtext');
+
+  if (mode === 'playlist') {
+    backBtn.classList.remove('d-none');
+    subText.classList.add('d-none');
+  } else {
+    backBtn.classList.add('d-none');
+    subText.classList.remove('d-none');
+  }
+
+  if (!isOverrides && mode !== 'playlist') {
     document.getElementById('feed-heading').textContent =
       mode === 'purged' ? 'Purged Tracks Only' : 'Recent Tracks';
     if (latestData) renderDashboard(latestData);
-  } else {
+  } else if (isOverrides) {
     renderOverridesList();
   }
 }
@@ -158,6 +186,8 @@ function renderDashboard(data) {
 
   purgedEl.textContent = historyPurged + nowPlayingPurged;
 
+  if (currentView === 'playlist' || currentView === 'overrides') return;
+
   const rows = [];
 
   if (data.nowPlaying && data.nowPlaying.isPlaying) {
@@ -201,6 +231,78 @@ function renderDashboard(data) {
     feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No tracks to display. Play a song on Spotify to start scrobbling!</div>`;
   } else {
     feedEl.innerHTML = rows.join('');
+  }
+}
+
+function renderPlaylistsSidebar() {
+  const listEl = document.getElementById('playlist-list');
+  if (playlistsData.length === 0) {
+    listEl.innerHTML = `<div class="p-4 text-center small" style="color: var(--text-muted);">No playlists found.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = playlistsData
+    .map(
+      (pl) => `
+      <button
+        type="button"
+        class="playlist-item ${pl.id === selectedPlaylistId ? 'active' : ''}"
+        data-playlist-id="${pl.id}"
+      >
+        <img src="${pl.image || ''}" class="playlist-cover ${pl.image ? '' : 'opacity-25'}" alt="" />
+        <div class="overflow-hidden flex-grow-1">
+          <div class="playlist-name text-truncate">${escapeHtml(pl.name)}</div>
+          <div class="playlist-sub text-truncate">${pl.trackCount} tracks${pl.owner ? ` · ${escapeHtml(pl.owner)}` : ''}</div>
+        </div>
+      </button>
+    `
+    )
+    .join('');
+}
+
+function renderSelectedPlaylist() {
+  if (!selectedPlaylistDetail) return;
+  const feedEl = document.getElementById('track-feed');
+  document.getElementById('feed-heading').textContent =
+    `${selectedPlaylistDetail.name} (${selectedPlaylistDetail.tracks.length} tracks)`;
+
+  if (selectedPlaylistDetail.tracks.length === 0) {
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">This playlist has no tracks.</div>`;
+    return;
+  }
+
+  feedEl.innerHTML = selectedPlaylistDetail.tracks
+    .map((t) =>
+      renderTrackRow({
+        albumArt: t.albumArt,
+        title: t.normalizedTitle,
+        artist: t.normalizedArtist,
+        album: t.album,
+        originalTitle: t.localizedTitle,
+        originalArtist: t.localizedArtist,
+        isNowPlaying: false,
+        timeLabel: formatDuration(t.durationMs),
+      })
+    )
+    .join('');
+}
+
+async function selectPlaylist(playlistId) {
+  selectedPlaylistId = playlistId;
+  setView('playlist');
+  renderPlaylistsSidebar();
+
+  const feedEl = document.getElementById('track-feed');
+  document.getElementById('feed-heading').textContent = 'Loading playlist...';
+  feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">Fetching tracks from Spotify...</div>`;
+
+  try {
+    const res = await fetch(`/api/playlists/${encodeURIComponent(playlistId)}/tracks`);
+    if (!res.ok) throw new Error('Failed to load playlist tracks');
+    selectedPlaylistDetail = await res.json();
+    renderSelectedPlaylist();
+  } catch (err) {
+    feedEl.innerHTML = `<div class="p-5 text-center small text-danger">Failed to load playlist tracks: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -260,6 +362,9 @@ async function saveOverrideRule() {
     overrideModalInstance.hide();
   }
   await fetchOverrides();
+  if (currentView === 'playlist' && selectedPlaylistId) {
+    await selectPlaylist(selectedPlaylistId);
+  }
 }
 
 async function deleteOverrideRule(id) {
@@ -285,6 +390,19 @@ async function fetchOverrides() {
   }
 }
 
+async function fetchPlaylists() {
+  const listEl = document.getElementById('playlist-list');
+  try {
+    const res = await fetch('/api/playlists');
+    if (!res.ok) throw new Error('Failed to load playlists');
+    playlistsData = await res.json();
+    document.getElementById('playlists-total').textContent = playlistsData.length;
+    renderPlaylistsSidebar();
+  } catch (err) {
+    listEl.innerHTML = `<div class="p-4 text-center small text-danger">Failed to load playlists. Try re-authenticating Spotify (/login).</div>`;
+  }
+}
+
 async function updateFeed() {
   try {
     const res = await fetch('/api/dashboard');
@@ -294,9 +412,7 @@ async function updateFeed() {
     document.getElementById('status-dot').className = 'pulse-dot';
     document.getElementById('status-text').textContent = 'Live · 10s';
 
-    if (currentView !== 'overrides') {
-      renderDashboard(latestData);
-    }
+    renderDashboard(latestData);
   } catch (err) {
     document.getElementById('status-dot').className = 'pulse-dot offline';
     document.getElementById('status-text').textContent = 'Offline';
@@ -322,8 +438,16 @@ function initApp() {
     setView('overrides');
   });
 
+  document.getElementById('btn-back-recent').addEventListener('click', () => setView('all'));
+  document.getElementById('btn-refresh-playlists').addEventListener('click', fetchPlaylists);
   document.getElementById('btn-new-rule').addEventListener('click', () => openOverrideModal());
   document.getElementById('btn-save-rule').addEventListener('click', saveOverrideRule);
+
+  document.getElementById('playlist-list').addEventListener('click', (e) => {
+    const item = e.target.closest('.playlist-item');
+    if (!item) return;
+    selectPlaylist(item.dataset.playlistId);
+  });
 
   document.getElementById('track-feed').addEventListener('click', (e) => {
     const btn = e.target.closest('.js-quick-override');
@@ -351,6 +475,7 @@ function initApp() {
   });
 
   fetchOverrides();
+  fetchPlaylists();
   updateFeed();
   setInterval(updateFeed, 5000);
 }
