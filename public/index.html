@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PurgeFM · Dashboard</title>
+  <title>PurgeFM · Telemetry Deck</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <!-- Primary top navigation bar with Guy Fawkes emblem and view tabs -->
+  <!-- Top command navigation bar -->
   <nav class="top-navbar sticky-top" aria-label="Primary navigation">
-    <div class="container main-container d-flex justify-content-between align-items-center">
+    <div class="container main-container d-flex justify-content-between align-items-center gap-3">
       <div class="d-flex align-items-center gap-4">
         <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2" href="/">
           <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--pink-accent);" aria-hidden="true">
@@ -39,63 +39,158 @@
           </span>
           <span>Purge<span>FM</span></span>
         </a>
+
         <div class="d-flex align-items-center gap-1">
-          <a href="#" class="nav-link-custom active" id="tab-all">Recent Tracks</a>
+          <a href="#" class="nav-link-custom active" id="tab-all">Recent Feed</a>
           <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
           <a href="#" class="nav-link-custom" id="tab-overrides">
-            Overrides <span id="override-count-badge" class="badge rounded-pill ms-1" style="background-color: var(--pink-soft); color: var(--pink-accent);">0</span>
+            Overrides <span id="override-count-badge" class="nav-counter ms-1">0</span>
           </a>
         </div>
       </div>
 
-      <div class="status-badge">
-        <span id="status-dot" class="pulse-dot"></span>
-        <span id="status-text">Live · 10s</span>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)">
+          <span class="mono-tag">BYOK</span> Keys
+        </button>
+        <div class="status-badge">
+          <span id="status-dot" class="pulse-dot"></span>
+          <span id="status-text">LIVE · 10S</span>
+        </div>
       </div>
     </div>
   </nav>
 
-  <!-- Main dashboard metrics, playlist sidebar, and scrobble/override panels -->
+  <!-- Main DJ Deck & Telemetry Layout -->
   <main class="container main-container py-4">
-    <div class="summary-strip d-flex justify-content-between align-items-center mb-3">
-      <div class="d-flex align-items-center gap-4">
-        <div>
-          <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">SESSION SCROBBLES</div>
-          <div id="scrobble-total" class="fs-5 fw-bold text-white">0</div>
+    <!-- Hero Now Playing Deck -->
+    <section id="now-playing-deck" class="hero-deck mb-3" aria-label="Now playing deck">
+      <div id="hero-ambient-bg" class="hero-ambient-bg"></div>
+      <div class="hero-deck-inner">
+        <div class="d-flex align-items-center gap-3 flex-grow-1 overflow-hidden">
+          <div id="hero-cover-wrap" class="hero-cover-wrap">
+            <div class="hero-cover-placeholder" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
+                  fill="currentColor"
+                  fill-opacity="0.16"
+                  stroke="currentColor"
+                  stroke-width="2.6"
+                  stroke-linejoin="round"
+                />
+                <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
+                <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
+                <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <span id="hero-state-pill" class="deck-pill idle">STANDBY · NO SIGNAL</span>
+              <span id="hero-purged-pill" class="purged-chip d-none">PURGED</span>
+            </div>
+
+            <div class="d-flex align-items-baseline gap-2 overflow-hidden">
+              <h1 id="hero-title" class="hero-title text-truncate m-0">Waiting for Spotify playback...</h1>
+            </div>
+
+            <div id="hero-artist-line" class="hero-artist text-truncate">
+              Start a track on Spotify to engage metadata purge &amp; scrobble telemetry
+            </div>
+
+            <div id="hero-original-line" class="hero-original text-truncate d-none"></div>
+
+            <!-- Real-time progress bar with 50% scrobble threshold marker -->
+            <div id="hero-progress-wrap" class="hero-progress-wrap mt-2 d-none">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span id="hero-time-elapsed" class="mono-time">0:00</span>
+                <span id="hero-threshold-status" class="mono-threshold">50% COMMIT THRESHOLD</span>
+                <span id="hero-time-duration" class="mono-time">0:00</span>
+              </div>
+              <div class="deck-progress-track">
+                <div id="hero-progress-fill" class="deck-progress-fill" style="width: 0%;"></div>
+                <div class="deck-threshold-marker" title="50% Scrobble Commit Point"></div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div style="width: 1px; height: 28px; background-color: var(--border-color);"></div>
-        <div>
-          <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">TITLES PURGED</div>
-          <div id="purged-total" class="fs-5 fw-bold" style="color: var(--pink-accent);">0</div>
+
+        <div class="hero-actions d-flex flex-column align-items-end justify-content-between gap-2 flex-shrink-0">
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-deck-ghost d-none" id="btn-hero-override">
+              Override Rule
+            </button>
+          </div>
         </div>
-        <div style="width: 1px; height: 28px; background-color: var(--border-color);"></div>
-        <div>
-          <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">PLAYLISTS</div>
-          <div id="playlists-total" class="fs-5 fw-bold text-white">0</div>
-        </div>
-        <div style="width: 1px; height: 28px; background-color: var(--border-color);"></div>
-        <div>
-          <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">CUSTOM RULES</div>
-          <div id="rules-total" class="fs-5 fw-bold text-white">0</div>
+      </div>
+    </section>
+
+    <!-- Telemetry KPI Strip -->
+    <section class="telemetry-grid mb-3" aria-label="Session telemetry">
+      <div class="telemetry-cell">
+        <div class="telemetry-label">SESSION SCROBBLES</div>
+        <div class="d-flex align-items-baseline justify-content-between">
+          <div id="scrobble-total" class="telemetry-value">0</div>
+          <span class="telemetry-unit">COMMITTED</span>
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-sm btn-outline-secondary px-3 rounded-pill" id="btn-sync-scrobbles" title="Sync deleted scrobbles with Last.fm">↻ Sync</button>
-        <button type="button" class="btn btn-sm btn-pink px-3 rounded-pill" id="btn-new-rule">+ New Rule</button>
+      <div class="telemetry-cell accent">
+        <div class="telemetry-label">TITLES PURGED</div>
+        <div class="d-flex align-items-baseline justify-content-between">
+          <div id="purged-total" class="telemetry-value pink">0</div>
+          <span class="telemetry-unit">NORMALIZED</span>
+        </div>
       </div>
-    </div>
 
+      <div class="telemetry-cell">
+        <div class="telemetry-label">PLAYLISTS</div>
+        <div class="d-flex align-items-baseline justify-content-between">
+          <div id="playlists-total" class="telemetry-value">0</div>
+          <span class="telemetry-unit">INDEXED</span>
+        </div>
+      </div>
+
+      <div class="telemetry-cell">
+        <div class="telemetry-label">CUSTOM RULES</div>
+        <div class="d-flex align-items-baseline justify-content-between">
+          <div id="rules-total" class="telemetry-value">0</div>
+          <span class="telemetry-unit">ACTIVE</span>
+        </div>
+      </div>
+
+      <div class="telemetry-actions d-flex align-items-center justify-content-end gap-2">
+        <button type="button" class="btn btn-sm btn-deck-ghost px-3" id="btn-sync-scrobbles" title="Sync deleted scrobbles with Last.fm">
+          ↻ Sync
+        </button>
+        <button type="button" class="btn btn-sm btn-pink px-3" id="btn-new-rule">
+          + New Rule
+        </button>
+      </div>
+    </section>
+
+    <!-- Dual-deck workspace: Playlist Rail + Scrobble Feed -->
     <div class="row g-3 align-items-start">
       <div class="col-12 col-lg-4">
         <div class="playlist-sidebar">
           <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <span class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; color: var(--text-secondary);">
-              Spotify Playlists
-            </span>
-            <button type="button" class="btn btn-sm p-0 text-secondary" id="btn-refresh-playlists" title="Refresh playlists" style="font-size: 0.78rem;">
+            <span class="deck-section-title">Spotify Playlists</span>
+            <button type="button" class="btn btn-sm p-0 text-secondary" id="btn-refresh-playlists" title="Refresh playlists" style="font-size: 0.75rem;">
               ↻ Refresh
             </button>
+          </div>
+          <div class="p-2 border-bottom" style="border-color: var(--border-color) !important;">
+            <input
+              type="text"
+              id="playlist-search-input"
+              class="form-control form-control-sm deck-search-input"
+              placeholder="Filter playlists..."
+              aria-label="Filter playlists"
+            />
           </div>
           <div id="playlist-list" class="playlist-scroll">
             <div class="p-4 text-center small" style="color: var(--text-muted);">
@@ -109,16 +204,16 @@
         <div id="tracks-panel" class="tracklist-card">
           <div class="tracklist-header d-flex justify-content-between align-items-center">
             <div class="d-flex align-items-center gap-2 overflow-hidden">
-              <span id="feed-heading" class="fw-bold small text-uppercase text-truncate" style="letter-spacing: 0.05em; color: var(--text-secondary);">
+              <span id="feed-heading" class="deck-section-title text-truncate">
                 Recent Tracks
               </span>
             </div>
             <div class="d-flex align-items-center gap-2 flex-shrink-0">
-              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 d-none" id="btn-back-recent" style="font-size: 0.75rem;">
-                ← Back to Recent
+              <button type="button" class="btn btn-sm btn-deck-ghost py-0 px-2 d-none" id="btn-back-recent" style="font-size: 0.72rem;">
+                ← Recent Feed
               </button>
-              <span id="feed-subtext" class="small" style="color: var(--text-muted); font-size: 0.78rem;">
-                Auto-syncing every 5s
+              <span id="feed-subtext" class="mono-subtext">
+                AUTO-POLL · 5S
               </span>
             </div>
           </div>
@@ -132,12 +227,8 @@
 
         <div id="overrides-panel" class="tracklist-card d-none">
           <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <span class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; color: var(--text-secondary);">
-              Custom Override Rules
-            </span>
-            <span class="small" style="color: var(--text-muted); font-size: 0.78rem;">
-              Takes priority over automatic parsing
-            </span>
+            <span class="deck-section-title">Custom Override Rules</span>
+            <span class="mono-subtext">PRIORITY OVER AUTO-PARSE</span>
           </div>
 
           <div id="overrides-list">
@@ -185,6 +276,32 @@
         <div class="modal-footer border-secondary-subtle">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
           <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-rule">Save Rule</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BYOK Keys Preview Modal -->
+  <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header border-secondary-subtle">
+          <h5 class="modal-title fw-bold fs-6">BYOK · Personal API Credentials</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small mb-3" style="color: var(--text-secondary);">
+            Connect your own Spotify Developer App and Last.fm API credentials to run PurgeFM independently without user quota limits.
+          </p>
+          <div class="p-3 rounded mb-2" style="background: var(--bg-body); border: 1px solid var(--border-color);">
+            <div class="small fw-bold text-white mb-1">Active Host Mode</div>
+            <div class="small" style="color: var(--text-muted);">
+              Currently running with server environment credentials (<code>.env</code>). Multi-user BYOK storage will bind here when enabled.
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer border-secondary-subtle">
+          <button type="button" class="btn btn-sm btn-pink px-3" data-bs-dismiss="modal">Close</button>
         </div>
       </div>
     </div>

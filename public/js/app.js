@@ -2,9 +2,11 @@ let currentView = 'all';
 let latestData = null;
 let overridesData = [];
 let playlistsData = [];
+let playlistFilterText = '';
 let selectedPlaylistId = null;
 let selectedPlaylistDetail = null;
 let overrideModalInstance = null;
+let byokModalInstance = null;
 let playlistPageOffset = 0;
 const PLAYLIST_PAGE_SIZE = 50;
 
@@ -45,7 +47,7 @@ function buildLastFmArtistUrl(artist) {
 }
 
 function formatDuration(ms) {
-  if (!ms) return '';
+  if (!ms || ms < 0) return '0:00';
   const totalSec = Math.floor(ms / 1000);
   const min = Math.floor(totalSec / 60);
   const sec = String(totalSec % 60).padStart(2, '0');
@@ -128,6 +130,107 @@ function openOverrideModal(prefill = {}) {
   }
 }
 
+// Updates the top Hero DJ Deck with active Spotify track and 50% scrobble progress bar.
+function renderHeroDeck(nowPlaying) {
+  const deckEl = document.getElementById('now-playing-deck');
+  const ambientEl = document.getElementById('hero-ambient-bg');
+  const coverWrapEl = document.getElementById('hero-cover-wrap');
+  const statePillEl = document.getElementById('hero-state-pill');
+  const purgedPillEl = document.getElementById('hero-purged-pill');
+  const titleEl = document.getElementById('hero-title');
+  const artistLineEl = document.getElementById('hero-artist-line');
+  const originalLineEl = document.getElementById('hero-original-line');
+  const progressWrapEl = document.getElementById('hero-progress-wrap');
+  const overrideBtnEl = document.getElementById('btn-hero-override');
+
+  if (!nowPlaying || !nowPlaying.isPlaying) {
+    deckEl.classList.remove('is-live');
+    ambientEl.classList.remove('has-art');
+    ambientEl.style.backgroundImage = '';
+    coverWrapEl.innerHTML = `<div class="hero-cover-placeholder" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+    statePillEl.className = 'deck-pill idle';
+    statePillEl.textContent = 'STANDBY · NO SIGNAL';
+    purgedPillEl.classList.add('d-none');
+    titleEl.textContent = 'Waiting for Spotify playback...';
+    artistLineEl.textContent = 'Start a track on Spotify to engage metadata purge & scrobble telemetry';
+    originalLineEl.classList.add('d-none');
+    progressWrapEl.classList.add('d-none');
+    overrideBtnEl.classList.add('d-none');
+    return;
+  }
+
+  deckEl.classList.add('is-live');
+
+  if (nowPlaying.albumArt) {
+    ambientEl.style.backgroundImage = `url("${escapeHtml(nowPlaying.albumArt)}")`;
+    ambientEl.classList.add('has-art');
+    coverWrapEl.innerHTML = `<img src="${escapeHtml(nowPlaying.albumArt)}" class="hero-cover-img" alt="" />`;
+  } else {
+    ambientEl.classList.remove('has-art');
+    ambientEl.style.backgroundImage = '';
+    coverWrapEl.innerHTML = `<div class="hero-cover-placeholder" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+  }
+
+  statePillEl.className = 'deck-pill live';
+  statePillEl.innerHTML =
+    '<span class="eq-bars"><span></span><span></span><span></span><span></span></span> LIVE DECK';
+
+  const titleChanged =
+    nowPlaying.originalTitle && nowPlaying.originalTitle !== nowPlaying.normalizedTitle;
+  const artistChanged =
+    nowPlaying.originalArtist && nowPlaying.originalArtist !== nowPlaying.normalizedArtist;
+  const isPurged = titleChanged || artistChanged;
+
+  purgedPillEl.classList.toggle('d-none', !isPurged);
+
+  const title = nowPlaying.normalizedTitle || nowPlaying.originalTitle || 'Unknown Track';
+  const artist = nowPlaying.normalizedArtist || nowPlaying.originalArtist || 'Unknown Artist';
+  const album = nowPlaying.normalizedAlbum || nowPlaying.album || '';
+
+  titleEl.innerHTML = `<a href="${buildLastFmTrackUrl(artist, title)}" target="_blank" rel="noopener noreferrer" class="track-link">${escapeHtml(title)}</a>`;
+  artistLineEl.innerHTML = `<a href="${buildLastFmArtistUrl(artist)}" target="_blank" rel="noopener noreferrer" class="track-link">${escapeHtml(artist)}</a>${
+    album ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>` : ''
+  }`;
+
+  if (isPurged) {
+    const srcLabel = titleChanged ? nowPlaying.originalTitle : nowPlaying.originalArtist;
+    originalLineEl.textContent = `was: ${srcLabel}`;
+    originalLineEl.classList.remove('d-none');
+  } else {
+    originalLineEl.classList.add('d-none');
+  }
+
+  const durationMs = Number(nowPlaying.durationMs || 0);
+  const progressMs = Math.min(durationMs, Math.max(0, Number(nowPlaying.progressMs || 0)));
+
+  if (durationMs > 0) {
+    const pct = Math.min(100, Math.round((progressMs / durationMs) * 100));
+    const thresholdThresholdMs = Math.min(durationMs * 0.5, 240000);
+    const isArmed = progressMs >= thresholdThresholdMs;
+
+    progressWrapEl.classList.remove('d-none');
+    document.getElementById('hero-time-elapsed').textContent = formatDuration(progressMs);
+    document.getElementById('hero-time-duration').textContent = formatDuration(durationMs);
+    document.getElementById('hero-progress-fill').style.width = `${pct}%`;
+
+    const threshEl = document.getElementById('hero-threshold-status');
+    threshEl.textContent = isArmed ? 'ARMED · WILL COMMIT ON END' : `${pct}% / 50% THRESHOLD`;
+    threshEl.classList.toggle('armed', isArmed);
+  } else {
+    progressWrapEl.classList.add('d-none');
+  }
+
+  overrideBtnEl.classList.remove('d-none');
+  overrideBtnEl.onclick = () =>
+    openOverrideModal({
+      matchTitle: nowPlaying.originalTitle || title,
+      matchArtist: nowPlaying.originalArtist || artist,
+      targetTitle: title,
+      targetArtist: artist,
+      targetAlbum: album,
+    });
+}
+
 function renderTrackRow({
   albumArt,
   title,
@@ -135,7 +238,6 @@ function renderTrackRow({
   album,
   originalTitle,
   originalArtist,
-  isNowPlaying,
   timeLabel,
   historyIndex = null,
 }) {
@@ -149,13 +251,17 @@ function renderTrackRow({
   const albumHtml = album
     ? ' <span style="color: var(--text-muted);">· ' + escapeHtml(album) + '</span>'
     : '';
-  const purgedTagHtml = wasNormalized
-    ? '<span class="purged-tag text-truncate" title="Original: ' +
-      escapeHtml(badgeSource) +
-      '">✦ ' +
-      escapeHtml(badgeSource) +
-      '</span>'
+  const purgedChipHtml = wasNormalized
+    ? '<span class="purged-chip">PURGED</span>'
     : '';
+  const wasLineHtml = wasNormalized
+    ? '<div class="track-was-line text-truncate" title="Original: ' +
+      escapeHtml(badgeSource) +
+      '">was: ' +
+      escapeHtml(badgeSource) +
+      '</div>'
+    : '';
+
   const editBtnHtml =
     '<button type="button" class="btn btn-sm row-action-btn row-action-edit js-quick-override" ' +
     'data-match-title="' + escapeHtml(srcTitle) + '" ' +
@@ -165,21 +271,18 @@ function renderTrackRow({
     'data-target-album="' + escapeHtml(album || '') + '" ' +
     'title="Edit or create custom override rule for this track">Edit</button>';
   const deleteScrobbleBtnHtml =
-    !isNowPlaying && historyIndex !== null
+    historyIndex !== null
       ? '<button type="button" class="btn btn-sm row-action-btn row-action-delete js-delete-scrobble" ' +
         'data-index="' + historyIndex + '" ' +
-        'title="Delete scrobble">Delete</button>'
+        'title="Delete scrobble">Del</button>'
       : '';
-  const metaHtml = isNowPlaying
-    ? '<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>'
-    : '<span class="time-label">' + timeLabel + '</span>';
 
   const coverHtml = albumArt
     ? `<img src="${escapeHtml(albumArt)}" class="cover-thumb" alt="" />`
     : `<div class="cover-thumb d-inline-flex align-items-center justify-content-center opacity-50" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
 
   return `
-    <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
+    <div class="track-row">
       ${coverHtml}
 
       <div class="flex-grow-1 overflow-hidden">
@@ -191,7 +294,7 @@ function renderTrackRow({
             class="track-title track-link text-truncate"
             title="Open track on Last.fm"
           >${escapeHtml(title)}</a>
-          ${purgedTagHtml}
+          ${purgedChipHtml}
         </div>
         <div class="track-artist text-truncate">
           <a
@@ -202,14 +305,14 @@ function renderTrackRow({
             title="Open artist on Last.fm"
           >${escapeHtml(artist)}</a>${albumHtml}
         </div>
+        ${wasLineHtml}
       </div>
 
-      <div class="d-flex align-items-center gap-2">
+      <div class="d-flex align-items-center gap-2 flex-shrink-0">
         ${editBtnHtml}
         ${deleteScrobbleBtnHtml}
-
         <div class="scrobble-meta">
-          ${metaHtml}
+          <span class="time-label">${timeLabel}</span>
         </div>
       </div>
     </div>
@@ -221,46 +324,19 @@ function renderDashboard(data) {
   const totalEl = document.getElementById('scrobble-total');
   const purgedEl = document.getElementById('purged-total');
 
+  renderHeroDeck(data.nowPlaying);
+
   const history = Array.isArray(data.history) ? data.history : [];
   totalEl.textContent = history.length;
 
   const historyPurged = history.filter(
     (item) => item.originalTitle !== item.normalizedTitle
   ).length;
-  const nowPlayingPurged =
-    data.nowPlaying &&
-    data.nowPlaying.isPlaying &&
-    (data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
-      data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist)
-      ? 1
-      : 0;
-
-  purgedEl.textContent = historyPurged + nowPlayingPurged;
+  purgedEl.textContent = historyPurged;
 
   if (currentView === 'playlist' || currentView === 'overrides') return;
 
   const rows = [];
-
-  if (data.nowPlaying && data.nowPlaying.isPlaying) {
-    const npPurged =
-      data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
-      data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist;
-
-    if (currentView === 'all' || npPurged) {
-      rows.push(
-        renderTrackRow({
-          albumArt: data.nowPlaying.albumArt,
-          title: data.nowPlaying.normalizedTitle,
-          artist: data.nowPlaying.normalizedArtist,
-          album: data.nowPlaying.normalizedAlbum || data.nowPlaying.album,
-          originalTitle: data.nowPlaying.originalTitle,
-          originalArtist: data.nowPlaying.originalArtist,
-          isNowPlaying: true,
-        })
-      );
-    }
-  }
-
   for (let i = 0; i < history.length; i += 1) {
     const item = history[i];
     const itemPurged = item.originalTitle !== item.normalizedTitle;
@@ -272,7 +348,6 @@ function renderDashboard(data) {
           artist: item.artist,
           album: item.album,
           originalTitle: item.originalTitle,
-          isNowPlaying: false,
           timeLabel: timeAgo(item.scrobbledAt),
           historyIndex: i,
         })
@@ -281,7 +356,7 @@ function renderDashboard(data) {
   }
 
   if (rows.length === 0) {
-    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>No tracks to display. Play a song on Spotify to start scrobbling!</div></div>`;
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>No committed scrobbles yet. Tracks appear here once 50%+ played and finished/skipped.</div></div>`;
   } else {
     feedEl.innerHTML = rows.join('');
   }
@@ -289,12 +364,21 @@ function renderDashboard(data) {
 
 function renderPlaylistsSidebar() {
   const listEl = document.getElementById('playlist-list');
-  if (playlistsData.length === 0) {
-    listEl.innerHTML = `<div class="p-4 text-center small" style="color: var(--text-muted);">No playlists found.</div>`;
+  const q = playlistFilterText.trim().toLowerCase();
+  const filtered = q
+    ? playlistsData.filter(
+        (pl) =>
+          (pl.name || '').toLowerCase().includes(q) ||
+          (pl.owner || '').toLowerCase().includes(q)
+      )
+    : playlistsData;
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="p-4 text-center small" style="color: var(--text-muted);">No matching playlists.</div>`;
     return;
   }
 
-  listEl.innerHTML = playlistsData
+  listEl.innerHTML = filtered
     .map((pl) => {
       const ownerHtml = pl.owner ? ' · ' + escapeHtml(pl.owner) : '';
       return `
@@ -322,7 +406,7 @@ function renderSelectedPlaylist() {
   const totalPages = Math.max(1, Math.ceil(total / PLAYLIST_PAGE_SIZE));
 
   document.getElementById('feed-heading').textContent =
-    `${selectedPlaylistDetail.name} (${total} tracks · Page ${currentPage}/${totalPages})`;
+    `${selectedPlaylistDetail.name} (${total} · P.${currentPage}/${totalPages})`;
 
   if (selectedPlaylistDetail.tracks.length === 0) {
     feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">This playlist has no tracks.</div>`;
@@ -338,7 +422,6 @@ function renderSelectedPlaylist() {
         album: t.normalizedAlbum || t.album,
         originalTitle: t.localizedTitle,
         originalArtist: t.localizedArtist,
-        isNowPlaying: false,
         timeLabel: formatDuration(t.durationMs),
       })
     )
@@ -351,18 +434,18 @@ function renderSelectedPlaylist() {
     <div class="d-flex justify-content-between align-items-center px-3 py-3 border-top border-secondary border-opacity-25">
       <button
         type="button"
-        class="btn btn-sm btn-outline-secondary js-pl-page"
+        class="btn btn-sm btn-deck-ghost js-pl-page"
         data-offset="${Math.max(0, playlistPageOffset - PLAYLIST_PAGE_SIZE)}"
         ${hasPrev ? '' : 'disabled'}
       >← Prev</button>
 
-      <span class="small" style="color: var(--text-muted);">
-        Showing ${playlistPageOffset + 1}–${Math.min(playlistPageOffset + selectedPlaylistDetail.tracks.length, total)} of ${total}
+      <span class="mono-subtext">
+        ${playlistPageOffset + 1}–${Math.min(playlistPageOffset + selectedPlaylistDetail.tracks.length, total)} / ${total}
       </span>
 
       <button
         type="button"
-        class="btn btn-sm btn-outline-secondary js-pl-page"
+        class="btn btn-sm btn-deck-ghost js-pl-page"
         data-offset="${playlistPageOffset + PLAYLIST_PAGE_SIZE}"
         ${hasNext ? '' : 'disabled'}
       >Next →</button>
@@ -398,14 +481,14 @@ async function selectPlaylist(playlistId, offset = 0) {
 function renderOverridesList() {
   const listEl = document.getElementById('overrides-list');
   if (overridesData.length === 0) {
-    listEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No custom rules yet. Click <b>+ New Rule</b> or hover over any track and click <b>Edit</b> to add one!</div>`;
+    listEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No custom rules yet. Click <b>+ New Rule</b> or click <b>Edit</b> on any track to add one.</div>`;
     return;
   }
 
   listEl.innerHTML = overridesData
     .map((rule) => {
       const albumBadgeHtml = rule.targetAlbum
-        ? '<span class="purged-tag">Album: ' + escapeHtml(rule.targetAlbum) + '</span>'
+        ? '<span class="purged-chip">ALBUM: ' + escapeHtml(rule.targetAlbum) + '</span>'
         : '';
       return `
     <div class="track-row justify-content-between">
@@ -418,8 +501,8 @@ function renderOverridesList() {
         </div>
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
-        <button class="btn btn-sm btn-outline-secondary py-0 px-2 js-edit-rule" data-id="${rule.id}" style="font-size: 0.75rem;">Edit</button>
-        <button class="btn btn-sm btn-outline-danger py-0 px-2 js-delete-rule" data-id="${rule.id}" style="font-size: 0.75rem;">Delete</button>
+        <button class="btn btn-sm row-action-btn row-action-edit js-edit-rule" style="opacity: 1;" data-id="${rule.id}">Edit</button>
+        <button class="btn btn-sm row-action-btn row-action-delete js-delete-rule" style="opacity: 1;" data-id="${rule.id}">Del</button>
       </div>
     </div>
   `;
@@ -504,12 +587,12 @@ async function updateFeed() {
     latestData = await res.json();
 
     document.getElementById('status-dot').className = 'pulse-dot';
-    document.getElementById('status-text').textContent = 'Live · 10s';
+    document.getElementById('status-text').textContent = 'LIVE · 10S';
 
     renderDashboard(latestData);
   } catch (err) {
     document.getElementById('status-dot').className = 'pulse-dot offline';
-    document.getElementById('status-text').textContent = 'Offline';
+    document.getElementById('status-text').textContent = 'OFFLINE';
   }
 }
 
@@ -517,6 +600,11 @@ function initApp() {
   const modalEl = document.getElementById('overrideModal');
   if (modalEl && window.bootstrap) {
     overrideModalInstance = new bootstrap.Modal(modalEl);
+  }
+
+  const byokEl = document.getElementById('byokModal');
+  if (byokEl && window.bootstrap) {
+    byokModalInstance = new bootstrap.Modal(byokEl);
   }
 
   document.getElementById('tab-all').addEventListener('click', (e) => {
@@ -536,6 +624,19 @@ function initApp() {
   document.getElementById('btn-refresh-playlists').addEventListener('click', fetchPlaylists);
   document.getElementById('btn-new-rule').addEventListener('click', () => openOverrideModal());
   document.getElementById('btn-save-rule').addEventListener('click', saveOverrideRule);
+
+  const byokBtn = document.getElementById('btn-byok-keys');
+  if (byokBtn && byokModalInstance) {
+    byokBtn.addEventListener('click', () => byokModalInstance.show());
+  }
+
+  const playlistSearchEl = document.getElementById('playlist-search-input');
+  if (playlistSearchEl) {
+    playlistSearchEl.addEventListener('input', (e) => {
+      playlistFilterText = e.target.value || '';
+      renderPlaylistsSidebar();
+    });
+  }
 
   const syncBtn = document.getElementById('btn-sync-scrobbles');
   if (syncBtn) {
