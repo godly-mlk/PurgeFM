@@ -137,11 +137,15 @@ export async function resolveNormalizedTrack(track) {
   }
 
   let finalAlbum = track.album || '';
+  const finalAlbumArtist = matchedRule?.targetAlbumArtist || '';
   let finalAlbumArt = track.albumArt || null;
 
   if (matchedRule?.targetAlbum) {
     finalAlbum = matchedRule.targetAlbum;
-    const overriddenCover = await resolveOverrideAlbumArt(finalArtist, finalAlbum);
+    const overriddenCover = await resolveOverrideAlbumArt(
+      finalAlbumArtist || finalArtist,
+      finalAlbum
+    );
     if (overriddenCover) {
       finalAlbumArt = overriddenCover;
     }
@@ -159,6 +163,7 @@ export async function resolveNormalizedTrack(track) {
     finalTitle,
     finalArtist,
     finalAlbum,
+    finalAlbumArtist,
     finalAlbumArt,
     mbMetadata,
     overridden: Boolean(matchedRule),
@@ -363,6 +368,7 @@ async function finalizeActiveSession(session) {
       artist: session.finalArtist,
       track: session.finalTitle,
       album: session.finalAlbum,
+      albumArtist: session.finalAlbumArtist,
       timestampSec: session.startedAtSec,
       durationSec: Math.floor(session.durationSec),
     });
@@ -419,7 +425,7 @@ async function pollPlayback() {
       return;
     }
 
-    const { finalTitle, finalArtist, finalAlbum, finalAlbumArt } =
+    const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } =
       await resolveNormalizedTrack(track);
 
     const trackKey = `${track.trackId || ''}::${finalArtist}::${finalTitle}`;
@@ -449,6 +455,7 @@ async function pollPlayback() {
       normalizedTitle: finalTitle,
       normalizedArtist: finalArtist,
       normalizedAlbum: finalAlbum,
+      albumArtist: finalAlbumArtist,
       album: finalAlbum,
       progressMs: track.progressMs,
       durationMs: track.durationMs,
@@ -464,6 +471,7 @@ async function pollPlayback() {
         finalTitle,
         finalArtist,
         finalAlbum,
+        finalAlbumArtist,
         finalAlbumArt,
         durationSec,
         maxProgressSec: progressSec,
@@ -477,6 +485,7 @@ async function pollPlayback() {
           artist: finalArtist,
           track: finalTitle,
           album: finalAlbum,
+          albumArtist: finalAlbumArtist,
           durationSec: Math.floor(durationSec),
         });
         console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
@@ -486,6 +495,7 @@ async function pollPlayback() {
       activeSession.finalTitle = finalTitle;
       activeSession.finalArtist = finalArtist;
       activeSession.finalAlbum = finalAlbum;
+      activeSession.finalAlbumArtist = finalAlbumArtist;
       activeSession.finalAlbumArt = finalAlbumArt;
       if (durationSec > 0) activeSession.durationSec = durationSec;
       if (progressSec > activeSession.maxProgressSec) {

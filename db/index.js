@@ -68,6 +68,7 @@ export async function initDatabase() {
         target_title TEXT NOT NULL DEFAULT '',
         target_artist TEXT NOT NULL DEFAULT '',
         target_album TEXT NOT NULL DEFAULT '',
+        target_album_artist TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ
       )
@@ -75,6 +76,9 @@ export async function initDatabase() {
 
     await pool.query(
       `ALTER TABLE overrides ADD COLUMN IF NOT EXISTS target_album TEXT NOT NULL DEFAULT ''`
+    );
+    await pool.query(
+      `ALTER TABLE overrides ADD COLUMN IF NOT EXISTS target_album_artist TEXT NOT NULL DEFAULT ''`
     );
 
     await pool.query(`

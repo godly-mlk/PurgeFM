@@ -60,7 +60,7 @@ export async function getLastFmSession(token) {
   return data.session;
 }
 
-export async function updateNowPlaying({ artist, track, album, durationSec }) {
+export async function updateNowPlaying({ artist, track, album, albumArtist, durationSec }) {
   if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
     return { skipped: true };
   }
@@ -72,6 +72,7 @@ export async function updateNowPlaying({ artist, track, album, durationSec }) {
     artist,
     track,
     ...(album && { album }),
+    ...(albumArtist && { albumArtist }),
     ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
   };
 
@@ -93,7 +94,14 @@ export async function updateNowPlaying({ artist, track, album, durationSec }) {
   return data;
 }
 
-export async function scrobbleTrack({ artist, track, album, timestampSec, durationSec }) {
+export async function scrobbleTrack({
+  artist,
+  track,
+  album,
+  albumArtist,
+  timestampSec,
+  durationSec,
+}) {
   if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
     throw new Error('Last.fm API key or session key is missing');
   }
@@ -114,6 +122,7 @@ export async function scrobbleTrack({ artist, track, album, timestampSec, durati
       track,
       timestamp: normalizedTs,
       ...(album && { album }),
+      ...(albumArtist && { albumArtist }),
       ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
     };
 

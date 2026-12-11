@@ -21,6 +21,7 @@ function mapRowToRule(row) {
     targetTitle: row.target_title || '',
     targetArtist: row.target_artist || '',
     targetAlbum: row.target_album || '',
+    targetAlbumArtist: row.target_album_artist || '',
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
   };
@@ -45,7 +46,7 @@ export async function initOverridesStore() {
 
   try {
     const { rows } = await query(
-      `SELECT id, match_title, match_artist, target_title, target_artist, target_album, created_at, updated_at
+      `SELECT id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
        FROM overrides
        WHERE user_id = $1
        ORDER BY created_at DESC`,
@@ -58,8 +59,8 @@ export async function initOverridesStore() {
       for (const rule of legacyRules) {
         const id = rule.id || crypto.randomUUID();
         await query(
-          `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (id) DO NOTHING`,
           [
             id,
@@ -69,13 +70,14 @@ export async function initOverridesStore() {
             normalizeText(rule.targetTitle),
             normalizeText(rule.targetArtist),
             normalizeText(rule.targetAlbum),
+            normalizeText(rule.targetAlbumArtist),
             rule.createdAt || new Date().toISOString(),
           ]
         );
       }
 
       const reloaded = await query(
-        `SELECT id, match_title, match_artist, target_title, target_artist, target_album, created_at, updated_at
+        `SELECT id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
          FROM overrides
          WHERE user_id = $1
          ORDER BY created_at DESC`,
@@ -105,6 +107,7 @@ export async function createOverride({
   targetTitle = '',
   targetArtist = '',
   targetAlbum = '',
+  targetAlbumArtist = '',
 }) {
   const newRule = {
     id: crypto.randomUUID(),
@@ -113,14 +116,15 @@ export async function createOverride({
     targetTitle: normalizeText(targetTitle),
     targetArtist: normalizeText(targetArtist),
     targetAlbum: normalizeText(targetAlbum),
+    targetAlbumArtist: normalizeText(targetAlbumArtist),
     createdAt: new Date().toISOString(),
   };
 
   if (isDbEnabled()) {
     const { rows } = await query(
-      `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, created_at, updated_at`,
+      `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
       [
         newRule.id,
         DEFAULT_USER_ID,
@@ -129,6 +133,7 @@ export async function createOverride({
         newRule.targetTitle,
         newRule.targetArtist,
         newRule.targetAlbum,
+        newRule.targetAlbumArtist,
         newRule.createdAt,
       ]
     );
@@ -143,7 +148,7 @@ export async function createOverride({
 
 export async function updateOverride(
   id,
-  { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum }
+  { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum, targetAlbumArtist }
 ) {
   const idx = overridesCache.findIndex((item) => item.id === id);
   if (idx === -1) return null;
@@ -156,6 +161,10 @@ export async function updateOverride(
     targetTitle: targetTitle !== undefined ? normalizeText(targetTitle) : current.targetTitle,
     targetArtist: targetArtist !== undefined ? normalizeText(targetArtist) : current.targetArtist,
     targetAlbum: targetAlbum !== undefined ? normalizeText(targetAlbum) : current.targetAlbum,
+    targetAlbumArtist:
+      targetAlbumArtist !== undefined
+        ? normalizeText(targetAlbumArtist)
+        : current.targetAlbumArtist || '',
     updatedAt: new Date().toISOString(),
   };
 
@@ -167,15 +176,17 @@ export async function updateOverride(
            target_title = $3,
            target_artist = $4,
            target_album = $5,
-           updated_at = $6
-       WHERE id = $7 AND user_id = $8
-       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, created_at, updated_at`,
+           target_album_artist = $6,
+           updated_at = $7
+       WHERE id = $8 AND user_id = $9
+       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
       [
         next.matchTitle,
         next.matchArtist,
         next.targetTitle,
         next.targetArtist,
         next.targetAlbum,
+        next.targetAlbumArtist,
         next.updatedAt,
         id,
         DEFAULT_USER_ID,
