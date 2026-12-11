@@ -46,6 +46,7 @@ import {
   getDashboardState,
   resolveNormalizedTrack,
   syncScrobblesWithLastFm,
+  deleteScrobbleByIndex,
 } from './services/poller.js';
 import {
   initOverridesStore,
@@ -90,6 +91,18 @@ app.get('/api/dashboard', (req, res) => {
 app.post('/api/scrobbles/sync', async (req, res) => {
   const result = await syncScrobblesWithLastFm();
   res.json(result);
+});
+app.delete('/api/scrobbles/:index', async (req, res) => {
+  try {
+    const result = await deleteScrobbleByIndex(req.params.index);
+    if (!result.deleted) {
+      return res.status(404).json({ error: 'Scrobble not found.' });
+    }
+    res.json({ success: true, total: result.total });
+  } catch (err) {
+    console.error('[ERROR] Failed to delete scrobble:', err.message);
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.get('/api/overrides', (req, res) => {

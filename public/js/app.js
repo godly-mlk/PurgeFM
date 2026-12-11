@@ -111,6 +111,7 @@ function renderTrackRow({
   originalArtist,
   isNowPlaying,
   timeLabel,
+  historyIndex = null,
 }) {
   const titleChanged = originalTitle && originalTitle !== title;
   const artistChanged = originalArtist && originalArtist !== artist;
@@ -129,6 +130,12 @@ function renderTrackRow({
       escapeHtml(badgeSource) +
       '</span>'
     : '';
+  const deleteScrobbleBtnHtml =
+    !isNowPlaying && historyIndex !== null
+      ? '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 js-delete-scrobble" data-index="' +
+        historyIndex +
+        '" style="font-size: 0.72rem;" title="Delete scrobble">Delete</button>'
+      : '';
   const metaHtml = isNowPlaying
     ? '<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>'
     : '<span class="time-label">' + timeLabel + '</span>';
@@ -168,8 +175,9 @@ function renderTrackRow({
           data-target-title="${escapeHtml(title)}"
           data-target-artist="${escapeHtml(artist)}"
           data-target-album="${escapeHtml(album || '')}"
-          title="Create custom override rule for this track"
-        >Override</button>
+          title="Edit or create custom override rule for this track"
+        >Edit</button>
+        ${deleteScrobbleBtnHtml}
 
         <div class="scrobble-meta">
           ${metaHtml}
@@ -224,7 +232,8 @@ function renderDashboard(data) {
     }
   }
 
-  for (const item of history) {
+  for (let i = 0; i < history.length; i += 1) {
+    const item = history[i];
     const itemPurged = item.originalTitle !== item.normalizedTitle;
     if (currentView === 'all' || itemPurged) {
       rows.push(
@@ -236,6 +245,7 @@ function renderDashboard(data) {
           originalTitle: item.originalTitle,
           isNowPlaying: false,
           timeLabel: timeAgo(item.scrobbledAt),
+          historyIndex: i,
         })
       );
     }
@@ -359,7 +369,7 @@ async function selectPlaylist(playlistId, offset = 0) {
 function renderOverridesList() {
   const listEl = document.getElementById('overrides-list');
   if (overridesData.length === 0) {
-    listEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No custom rules yet. Click <b>+ New Rule</b> or hover over any track and click <b>Override</b> to add one!</div>`;
+    listEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No custom rules yet. Click <b>+ New Rule</b> or hover over any track and click <b>Edit</b> to add one!</div>`;
     return;
   }
 
@@ -524,6 +534,14 @@ function initApp() {
     if (pageBtn && !pageBtn.disabled && selectedPlaylistId) {
       const nextOffset = parseInt(pageBtn.dataset.offset, 10) || 0;
       selectPlaylist(selectedPlaylistId, nextOffset);
+      return;
+    }
+
+    const delScrobbleBtn = e.target.closest('.js-delete-scrobble');
+    if (delScrobbleBtn) {
+      const targetIdx = delScrobbleBtn.dataset.index;
+      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' })
+        .then((res) => (res.ok ? updateFeed() : null));
       return;
     }
 

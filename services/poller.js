@@ -411,3 +411,39 @@ export async function startScrobblePoller(intervalMs = 10000) {
   pollPlayback();
   return setInterval(pollPlayback, intervalMs);
 }
+export async function deleteScrobbleByIndex(index) {
+  const idx = Number(index);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= scrobbleHistory.length) {
+    return { deleted: false, total: scrobbleHistory.length };
+  }
+
+  const [removed] = scrobbleHistory.splice(idx, 1);
+
+  if (removed && isDbEnabled()) {
+    try {
+      if (removed.dbId) {
+        await query(`DELETE FROM scrobbles WHERE id = $1 AND user_id = $2`, [
+          removed.dbId,
+          DEFAULT_USER_ID,
+        ]);
+      } else {
+        await query(
+          `DELETE FROM scrobbles
+           WHERE ctid IN (
+             SELECT ctid FROM scrobbles
+             WHERE user_id = $1
+               AND LOWER(artist) = LOWER($2)
+               AND LOWER(normalized_title) = LOWER($3)
+               AND scrobbled_at = $4::timestamptz
+             LIMIT 1
+           )`,
+          [DEFAULT_USER_ID, removed.artist, removed.normalizedTitle, removed.scrobbledAt]
+        );
+      }
+    } catch (err) {
+      console.error('[ERROR] Failed to delete scrobble from PostgreSQL:', err.message);
+    }
+  }
+
+  return { deleted: true, total: scrobbleHistory.length };
+}
