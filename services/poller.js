@@ -320,7 +320,7 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
-// Only blocks immediate split/skip duplicate firings within 60s; allows normal song repeats and streaks.
+// Blocks duplicate firings within 180s for the same track while allowing normal repeats/streaks.
 function isDuplicateOfLatestScrobble(session) {
   const latest = scrobbleHistory[0];
   if (!latest) return false;
@@ -329,7 +329,7 @@ function isDuplicateOfLatestScrobble(session) {
   if (Number.isNaN(latestMs)) return false;
 
   const elapsedSinceLatestSec = Math.abs(Date.now() - latestMs) / 1000;
-  if (elapsedSinceLatestSec > 60) return false;
+  if (elapsedSinceLatestSec > 180) return false;
 
   const sameTrackId =
     session.trackId && latest.trackId && session.trackId === latest.trackId;
@@ -359,7 +359,7 @@ async function finalizeActiveSession(session) {
 
   if (isDuplicateOfLatestScrobble(session)) {
     console.log(
-      `[DUPLICATE GUARD] Ignored duplicate scrobble within 60s: ${session.finalArtist} - ${session.finalTitle}`
+      `[DUPLICATE GUARD] Ignored duplicate scrobble within 180s: ${session.finalArtist} - ${session.finalTitle}`
     );
     return;
   }
