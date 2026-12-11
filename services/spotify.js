@@ -179,7 +179,7 @@ export async function getUserPlaylists(limit = 50) {
       name: pl.name,
       description: pl.description || '',
       image: pl.images?.[0]?.url || null,
-      trackCount: pl.tracks?.total ?? 0,
+      trackCount: pl.tracks?.total ?? pl.items?.total ?? 0,
       owner: pl.owner?.display_name || '',
       isPublic: pl.public,
       externalUrl: pl.external_urls?.spotify || null,
