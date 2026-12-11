@@ -25,6 +25,7 @@ export function getDashboardState() {
   return {
     serverStatus: 'running',
     pollIntervalSec: 10,
+    lastfmUsername: process.env.LASTFM_USERNAME || '',
     nowPlaying: latestNowPlaying,
     history: scrobbleHistory,
   };
@@ -185,6 +186,20 @@ async function saveScrobbleToDb(entry) {
         entry.scrobbledAt,
       ]
     );
+
+    // Prune older rows beyond MAX_HISTORY so PostgreSQL stays capped at 30 recent scrobbles.
+    await query(
+      `DELETE FROM scrobbles
+       WHERE user_id = $1
+         AND id NOT IN (
+           SELECT id FROM scrobbles
+           WHERE user_id = $1
+           ORDER BY scrobbled_at DESC, id DESC
+           LIMIT $2
+         )`,
+      [DEFAULT_USER_ID, MAX_HISTORY]
+    );
+
     return rows[0]?.id ?? null;
   } catch (err) {
     console.error('[ERROR] Failed to persist scrobble to PostgreSQL:', err.message);
@@ -199,7 +214,7 @@ async function loadScrobblesFromDb() {
       `SELECT id, track_id, original_title, normalized_title, artist, album, album_art, scrobbled_at
        FROM scrobbles
        WHERE user_id = $1
-       ORDER BY scrobbled_at DESC
+       ORDER BY scrobbled_at DESC, id DESC
        LIMIT $2`,
       [DEFAULT_USER_ID, MAX_HISTORY]
     );
@@ -370,7 +385,7 @@ async function finalizeActiveSession(session) {
 
     scrobbleHistory.unshift(historyEntry);
     if (scrobbleHistory.length > MAX_HISTORY) {
-      scrobbleHistory.pop();
+      scrobbleHistory.length = MAX_HISTORY;
     }
 
     console.log(`[SCROBBLED] ${session.finalArtist} - ${session.finalTitle} [${session.finalAlbum}]`);
@@ -491,12 +506,12 @@ export async function startScrobblePoller(intervalMs = 10000) {
 
   const dbHistory = await loadScrobblesFromDb();
   if (dbHistory.length > 0) {
-    scrobbleHistory.push(...dbHistory);
+    scrobbleHistory.push(...dbHistory.slice(0, MAX_HISTORY));
     console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from PostgreSQL`);
     await syncScrobblesWithLastFm();
   } else {
     try {
-      const initialTracks = await getRecentScrobbles(20);
+      const initialTracks = await getRecentScrobbles(MAX_HISTORY);
       if (initialTracks.length > 0) {
         scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
         console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from Last.fm`);
