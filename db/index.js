@@ -1,272 +1,78 @@
-/**
-- ============================================================================
-- [PurgeFM - SaaS & Stabilization TODO Roadmap]
-- ============================================================================
- *
-- [Phase 1: Core Bugfix & Custom Overrides]
-- - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
--            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
-- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track overrides.
- *
-- [Phase 2: Persistent Database (PostgreSQL / Neon)]
-- - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
-- - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
- *
-- [Phase 3: Multi-User BYOK Auth & Security]
-- - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
--            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
-- - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
-- - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
- *
-- [Phase 4: Multi-User Poller & Launch]
-- - TODO(8): Refactor background poller to iterate active DB users safely
--            (`Promise.allSettled` + rate-limit handling).
-- - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
--            & `.env.example`).
-- ============================================================================
- */
-
-import express from 'express';
+import pg from 'pg';
 import dotenv from 'dotenv';
-import { initDatabase } from './db/index.js';
-import {
-  getSpotifyAuthUrl,
-  exchangeCodeForTokens,
-  getCurrentlyPlaying,
-  getUserPlaylists,
-  getPlaylistTracks,
-} from './services/spotify.js';
-import {
-  getLastFmAuthUrl,
-  getLastFmSession,
-  scrobbleTrack,
-} from './services/lastfm.js';
-import {
-  startScrobblePoller,
-  getDashboardState,
-  resolveNormalizedTrack,
-} from './services/poller.js';
-import {
-  initOverridesStore,
-  findMatchingOverride,
-  getAllOverrides,
-  createOverride,
-  updateOverride,
-  deleteOverride,
-} from './services/overrides.js';
-import {
-  formatToHyphenStyle,
-  extractEnglishFromBilingual,
-} from './services/musicbrainz.js';
 
 dotenv.config();
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+const { Pool } = pg;
 
-app.use(express.static('public'));
-app.use(express.json());
+let pool = null;
 
-function previewNormalizePlaylistTrack(track) {
-  const override = findMatchingOverride(track.localizedTitle, track.localizedArtist);
-  if (override) {
-    return {
-      title: override.targetTitle || track.localizedTitle,
-      artist: override.targetArtist || track.localizedArtist,
-    };
-  }
-
-  const extractedTitle = extractEnglishFromBilingual(track.localizedTitle) || track.localizedTitle;
-  const extractedArtist = extractEnglishFromBilingual(track.localizedArtist) || track.localizedArtist;
-
-  return {
-    title: formatToHyphenStyle(extractedTitle),
-    artist: extractedArtist,
-  };
-}
-
-app.get('/api/dashboard', (req, res) => {
-  res.json(getDashboardState());
-});
-
-app.get('/api/overrides', (req, res) => {
-  res.json(getAllOverrides());
-});
-
-app.post('/api/overrides', async (req, res) => {
-  try {
-    const { matchTitle, matchArtist, targetTitle, targetArtist } = req.body;
-    if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist)) {
-      return res.status(400).json({ error: 'Match criteria and target title or artist are required.' });
-    }
-    const created = await createOverride({ matchTitle, matchArtist, targetTitle, targetArtist });
-    res.status(201).json(created);
-  } catch (err) {
-    console.error('[ERROR] Failed to create override:', err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.put('/api/overrides/:id', async (req, res) => {
-  try {
-    const updated = await updateOverride(req.params.id, req.body);
-    if (!updated) {
-      return res.status(404).json({ error: 'Override rule not found.' });
-    }
-    res.json(updated);
-  } catch (err) {
-    console.error('[ERROR] Failed to update override:', err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/overrides/:id', async (req, res) => {
-  try {
-    const deleted = await deleteOverride(req.params.id);
-    if (!deleted) {
-      return res.status(404).json({ error: 'Override rule not found.' });
-    }
-    res.json({ success: true });
-  } catch (err) {
-    console.error('[ERROR] Failed to delete override:', err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('/api/playlists', async (req, res) => {
-  try {
-    const playlists = await getUserPlaylists();
-    res.json(playlists);
-  } catch (error) {
-    console.error('[ERROR] Failed to fetch playlists:', error.message);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get('/api/playlists/:id/tracks', async (req, res) => {
-  try {
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
-    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
-
-    const detail = await getPlaylistTracks(req.params.id, limit, offset);
-    const normalizedTracks = detail.tracks.map((t) => {
-      const normalized = previewNormalizePlaylistTrack(t);
-      return {
-        ...t,
-        normalizedTitle: normalized.title,
-        normalizedArtist: normalized.artist,
-      };
-    });
-
-    res.json({
-      ...detail,
-      tracks: normalizedTracks,
-    });
-  } catch (err) {
-    console.error('[ERROR] Failed to fetch playlist tracks:', err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('/login', (req, res) => {
-  res.redirect(getSpotifyAuthUrl());
-});
-
-app.get('/callback', async (req, res) => {
-  const code = req.query.code || null;
-  if (!code) {
-    return res.status(400).send('Authorization code is missing.');
-  }
-
-  try {
-    const tokenData = await exchangeCodeForTokens(code);
-    console.log('[INFO] Spotify OAuth tokens issued:', tokenData);
-    res.send('Spotify authentication completed.');
-  } catch (error) {
-    console.error('[ERROR] Token exchange failed:', error);
-    res.status(500).send('Internal Server Error.');
-  }
-});
-
-app.get('/now-playing', async (req, res) => {
-  try {
-    const spotifyTrack = await getCurrentlyPlaying();
-    if (!spotifyTrack.isPlaying || !spotifyTrack.isrc) {
-      return res.json(spotifyTrack);
-    }
-
-    const { finalTitle, finalArtist, mbMetadata } = await resolveNormalizedTrack(spotifyTrack);
-    res.json({
-      ...spotifyTrack,
-      finalTitle,
-      finalArtist,
-      musicbrainz: mbMetadata,
-    });
-  } catch (error) {
-    console.error('[ERROR] Failed to fetch playback:', error);
-    const status = error.status || 500;
-    res.status(status).json({ status, error: error.message || 'Failed to retrieve playback.' });
-  }
-});
-
-app.get('/lastfm/login', (req, res) => {
-  const host = req.get('host');
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-  const callbackUrl = `${protocol}://${host}/lastfm/callback`;
-  res.redirect(getLastFmAuthUrl(callbackUrl));
-});
-
-app.get('/lastfm/callback', async (req, res) => {
-  const token = req.query.token;
-  if (!token) {
-    return res.status(400).send('Last.fm token is missing.');
-  }
-
-  try {
-    const session = await getLastFmSession(token);
-    console.log(`User: ${session.name} / LASTFM_SESSION_KEY=${session.key}`);
-    res.send(`Last.fm auth success! User: ${session.name}`);
-  } catch (error) {
-    console.error('[ERROR] Last.fm session failed:', error);
-    res.status(500).send(`Last.fm session error: ${error.message}`);
-  }
-});
-
-app.get('/scrobble-test', async (req, res) => {
-  try {
-    const spotifyTrack = await getCurrentlyPlaying();
-    if (!spotifyTrack.isPlaying) {
-      return res.json({ message: 'No track currently playing.' });
-    }
-
-    const { finalTitle, finalArtist } = await resolveNormalizedTrack(spotifyTrack);
-    const scrobbleResult = await scrobbleTrack({
-      artist: finalArtist,
-      track: finalTitle,
-      album: spotifyTrack.album,
-      timestampSec: Math.floor((Date.now() - spotifyTrack.progressMs) / 1000),
-      durationSec: Math.floor(spotifyTrack.durationMs / 1000),
-    });
-
-    res.json({
-      message: 'Scrobble sent.',
-      scrobbled: { artist: finalArtist, track: finalTitle, album: spotifyTrack.album },
-      lastfmResponse: scrobbleResult,
-    });
-  } catch (error) {
-    console.error('[ERROR] Scrobble test failed:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-async function bootstrap() {
-  const dbConnected = await initDatabase();
-  await initOverridesStore(dbConnected);
-
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[INFO] PurgeFM listening on port ${PORT}`);
-    startScrobblePoller(10000);
+if (process.env.DATABASE_URL) {
+  pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl:
+      process.env.DATABASE_URL.includes('localhost') ||
+      process.env.DATABASE_URL.includes('127.0.0.1')
+        ? false
+        : { rejectUnauthorized: false },
   });
 }
 
-bootstrap();
+export function isDbEnabled() {
+  return Boolean(pool);
+}
+
+export async function query(text, params = []) {
+  if (!pool) {
+    throw new Error('PostgreSQL pool is not initialized (missing DATABASE_URL).');
+  }
+  return pool.query(text, params);
+}
+
+export async function initDatabase() {
+  if (!pool) {
+    console.warn('[WARN] DATABASE_URL is not set. Running in fallback memory/file mode.');
+    return false;
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS overrides (
+        id TEXT PRIMARY KEY,
+        user_id VARCHAR(100) NOT NULL DEFAULT 'default',
+        match_title TEXT NOT NULL DEFAULT '',
+        match_artist TEXT NOT NULL DEFAULT '',
+        target_title TEXT NOT NULL DEFAULT '',
+        target_artist TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ
+      );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS scrobbles (
+        id SERIAL PRIMARY KEY,
+        user_id VARCHAR(100) NOT NULL DEFAULT 'default',
+        track_id VARCHAR(100),
+        original_title TEXT NOT NULL,
+        normalized_title TEXT NOT NULL,
+        original_artist TEXT NOT NULL DEFAULT '',
+        artist TEXT NOT NULL,
+        album TEXT NOT NULL DEFAULT '',
+        album_art TEXT,
+        scrobbled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_overrides_user_created ON overrides (user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_scrobbles_user_scrobbled_at ON scrobbles (user_id, scrobbled_at DESC);
+    `);
+
+    console.log('[INFO] PostgreSQL connected and tables verified.');
+    return true;
+  } catch (err) {
+    console.error('[ERROR] Failed to initialize PostgreSQL:', err.message);
+    return false;
+  }
+}
