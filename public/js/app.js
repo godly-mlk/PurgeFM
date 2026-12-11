@@ -201,29 +201,36 @@ function initApp() {
       const targetEntry = Array.isArray(store.latestData?.history)
         ? store.latestData.history[targetIdx]
         : null;
+      const username = store.latestData?.lastfmUsername || 'NSWER4';
       const lfmLibUrl = buildLastFmLibraryTrackUrl(
-        store.latestData?.lastfmUsername,
+        username,
         targetEntry?.artist,
         targetEntry?.normalizedTitle
       );
 
       const confirmMsg = lfmLibUrl
-        ? 'Remove this scrobble from PurgeFM? (Last.fm API does not allow remote deletion, so its Last.fm library page will also open so you can delete it there.)'
-        : 'Remove this scrobble from PurgeFM? (Note: You will also need to delete it manually on Last.fm.)';
+        ? 'Remove this scrobble from PurgeFM and open its Last.fm library page to delete it there?'
+        : 'Remove this scrobble from PurgeFM?';
 
       if (!confirm(confirmMsg)) return;
 
-      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' }).then(
-        (res) => {
+      // Open window synchronously inside click handler to bypass browser popup blockers.
+      const popupTab = lfmLibUrl ? window.open('about:blank', '_blank') : null;
+
+      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' })
+        .then((res) => {
           if (res.ok) {
-            if (lfmLibUrl) {
-              window.open(lfmLibUrl, '_blank', 'noopener,noreferrer');
+            if (popupTab && lfmLibUrl) {
+              popupTab.location.href = lfmLibUrl;
             }
             return updateFeed();
           }
+          if (popupTab) popupTab.close();
           return null;
-        }
-      );
+        })
+        .catch(() => {
+          if (popupTab) popupTab.close();
+        });
       return;
     }
 
