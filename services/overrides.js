@@ -45,8 +45,10 @@ function loadLocalFallback() {
   }
 }
 
-export async function initOverridesStore() {
-  if (!isDbEnabled()) {
+export async function initOverridesStore(dbConnected = undefined) {
+  const useDb = typeof dbConnected === 'boolean' ? dbConnected && isDbEnabled() : isDbEnabled();
+
+  if (!useDb) {
     overridesCache = loadLocalFallback();
     return overridesCache;
   }

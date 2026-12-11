@@ -265,6 +265,22 @@ function inferOriginalFromOverrides(normTitle, normArtist, normAlbum) {
   };
 }
 
+function isNearDuplicateEntry(prev, next) {
+  if (!prev || !next) return false;
+  const sameArtist =
+    (prev.artist || '').trim().toLowerCase() === (next.artist || '').trim().toLowerCase();
+  const sameTitle =
+    (prev.normalizedTitle || '').trim().toLowerCase() ===
+    (next.normalizedTitle || '').trim().toLowerCase();
+  if (!sameArtist || !sameTitle) return false;
+
+  const prevMs = new Date(prev.scrobbledAt).getTime();
+  const nextMs = new Date(next.scrobbledAt).getTime();
+  if (Number.isNaN(prevMs) || Number.isNaN(nextMs)) return false;
+
+  return Math.abs(prevMs - nextMs) <= 120000;
+}
+
 export async function syncScrobblesWithLastFm() {
   try {
     const lfmRecent = await getRecentScrobbles(MAX_HISTORY);
@@ -280,7 +296,8 @@ export async function syncScrobblesWithLastFm() {
       }
     }
 
-    const syncedList = lfmRecent.slice(0, MAX_HISTORY).map((item) => {
+    const syncedList = [];
+    for (const item of lfmRecent.slice(0, MAX_HISTORY)) {
       const normTitle = item.normalizedTitle || item.originalTitle || '';
       const normArtist = item.artist || '';
       const normAlbum = item.album || '';
@@ -292,7 +309,7 @@ export async function syncScrobblesWithLastFm() {
         normAlbum || matchedPrev?.album || ''
       );
 
-      return {
+      const candidate = {
         dbId: matchedPrev?.dbId ?? null,
         trackId: matchedPrev?.trackId ?? null,
         originalTitle:
@@ -309,7 +326,12 @@ export async function syncScrobblesWithLastFm() {
         albumArt: item.albumArt || matchedPrev?.albumArt || null,
         scrobbledAt: item.scrobbledAt || new Date().toISOString(),
       };
-    });
+
+      const prevEntry = syncedList[syncedList.length - 1];
+      if (!isNearDuplicateEntry(prevEntry, candidate)) {
+        syncedList.push(candidate);
+      }
+    }
 
     scrobbleHistory.length = 0;
     scrobbleHistory.push(...syncedList);
@@ -321,7 +343,7 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
-// Blocks immediate split/skip duplicate firings within 60s while keeping normal repeats/streaks intact.
+// Dynamic short guard window: blocks rapid skip/split duplicates without breaking <2m track streaks.
 function isDuplicateOfLatestScrobble(session) {
   const latest = scrobbleHistory[0];
   if (!latest) return false;
@@ -330,7 +352,8 @@ function isDuplicateOfLatestScrobble(session) {
   if (Number.isNaN(latestMs)) return false;
 
   const elapsedSinceLatestSec = Math.abs(Date.now() - latestMs) / 1000;
-  if (elapsedSinceLatestSec > 60) return false;
+  const guardWindowSec = Math.min(Math.max((session.durationSec || 60) * 0.5, 30), 60);
+  if (elapsedSinceLatestSec > guardWindowSec) return false;
 
   const sameTrackId =
     session.trackId && latest.trackId && session.trackId === latest.trackId;
@@ -365,8 +388,9 @@ async function finalizeActiveSession(session) {
     }
 
     if (isDuplicateOfLatestScrobble(session)) {
+      const guardWindowSec = Math.min(Math.max((session.durationSec || 60) * 0.5, 30), 60);
       console.log(
-        `[DUPLICATE GUARD] Ignored duplicate scrobble within 60s: ${session.finalArtist} - ${session.finalTitle}`
+        `[DUPLICATE GUARD] Ignored duplicate scrobble within ${Math.round(guardWindowSec)}s: ${session.finalArtist} - ${session.finalTitle}`
       );
       return;
     }

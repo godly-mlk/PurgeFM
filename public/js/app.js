@@ -197,6 +197,9 @@ function initApp() {
 
     const delScrobbleBtn = e.target.closest('.js-delete-scrobble');
     if (delScrobbleBtn) {
+      if (delScrobbleBtn.dataset.deleting === '1') return;
+      delScrobbleBtn.dataset.deleting = '1';
+
       const targetIdx = Number(delScrobbleBtn.dataset.index);
       const targetEntry = Array.isArray(store.latestData?.history)
         ? store.latestData.history[targetIdx]
@@ -212,9 +215,11 @@ function initApp() {
         window.open(lfmLibUrl, '_blank', 'noopener,noreferrer');
       }
 
-      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' }).then(
-        (res) => (res.ok ? updateFeed() : null)
-      );
+      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' })
+        .then((res) => (res.ok ? updateFeed() : null))
+        .finally(() => {
+          delScrobbleBtn.dataset.deleting = '0';
+        });
       return;
     }
 

@@ -123,7 +123,9 @@ export function renderDashboard(data) {
   totalEl.textContent = history.length;
 
   const historyPurged = history.filter(
-    (item) => item.originalTitle !== item.normalizedTitle
+    (item) =>
+      (item.originalTitle && item.originalTitle !== item.normalizedTitle) ||
+      (item.originalArtist && item.originalArtist !== item.artist)
   ).length;
   purgedEl.textContent = historyPurged;
 
@@ -132,7 +134,9 @@ export function renderDashboard(data) {
   const rows = [];
   for (let i = 0; i < history.length; i += 1) {
     const item = history[i];
-    const itemPurged = item.originalTitle !== item.normalizedTitle;
+    const itemPurged =
+      (item.originalTitle && item.originalTitle !== item.normalizedTitle) ||
+      (item.originalArtist && item.originalArtist !== item.artist);
     if (store.currentView === 'all' || itemPurged) {
       rows.push(
         renderTrackRow({
@@ -141,6 +145,7 @@ export function renderDashboard(data) {
           artist: item.artist,
           album: item.album,
           originalTitle: item.originalTitle,
+          originalArtist: item.originalArtist,
           timeLabel: timeAgo(item.scrobbledAt),
           historyIndex: i,
         })
