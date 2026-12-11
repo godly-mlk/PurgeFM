@@ -1,0 +1,362 @@
+let currentView = 'all';
+let latestData = null;
+let overridesData = [];
+let overrideModalInstance = null;
+
+function encodeLastFm(str) {
+  return encodeURIComponent(str.trim()).replace(/%20/g, '+');
+}
+
+function buildLastFmTrackUrl(artist, track) {
+  if (!artist || !track) return '#';
+  return `https://www.last.fm/music/${encodeLastFm(artist)}/_/${encodeLastFm(track)}`;
+}
+
+function buildLastFmArtistUrl(artist) {
+  if (!artist) return '#';
+  return `https://www.last.fm/music/${encodeLastFm(artist)}`;
+}
+
+function timeAgo(isoString) {
+  const diffSec = Math.floor((Date.now() - new Date(isoString).getTime()) / 1000);
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  return `${Math.floor(diffHour / 24)}d ago`;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function setView(mode) {
+  currentView = mode;
+
+  document.getElementById('tab-all').classList.toggle('active', mode === 'all');
+  document.getElementById('tab-purged').classList.toggle('active', mode === 'purged');
+  document.getElementById('tab-overrides').classList.toggle('active', mode === 'overrides');
+
+  const isOverrides = mode === 'overrides';
+  document.getElementById('tracks-panel').classList.toggle('d-none', isOverrides);
+  document.getElementById('overrides-panel').classList.toggle('d-none', !isOverrides);
+
+  if (!isOverrides) {
+    document.getElementById('feed-heading').textContent =
+      mode === 'purged' ? 'Purged Tracks Only' : 'Recent Tracks';
+    if (latestData) renderDashboard(latestData);
+  } else {
+    renderOverridesList();
+  }
+}
+
+function openOverrideModal(prefill = {}) {
+  document.getElementById('rule-id').value = prefill.id || '';
+  document.getElementById('overrideModalTitle').textContent = prefill.id
+    ? 'Edit Override Rule'
+    : 'New Custom Override Rule';
+  document.getElementById('rule-match-title').value = prefill.matchTitle || '';
+  document.getElementById('rule-match-artist').value = prefill.matchArtist || '';
+  document.getElementById('rule-target-title').value = prefill.targetTitle || '';
+  document.getElementById('rule-target-artist').value = prefill.targetArtist || '';
+  if (overrideModalInstance) {
+    overrideModalInstance.show();
+  }
+}
+
+function renderTrackRow({
+  albumArt,
+  title,
+  artist,
+  album,
+  originalTitle,
+  originalArtist,
+  isNowPlaying,
+  timeLabel,
+}) {
+  const titleChanged = originalTitle && originalTitle !== title;
+  const artistChanged = originalArtist && originalArtist !== artist;
+  const wasNormalized = titleChanged || artistChanged;
+  const badgeSource = titleChanged ? originalTitle : originalArtist;
+
+  const srcTitle = originalTitle || title;
+  const srcArtist = originalArtist || artist;
+
+  return `
+    <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
+      <img src="${albumArt || ''}" class="cover-thumb ${albumArt ? '' : 'opacity-25'}" alt="" />
+
+      <div class="flex-grow-1 overflow-hidden">
+        <div class="d-flex align-items-center gap-2">
+          <a
+            href="${buildLastFmTrackUrl(artist, title)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="track-title track-link text-truncate"
+            title="Open track on Last.fm"
+          >${escapeHtml(title)}</a>
+          ${wasNormalized ? `<span class="purged-tag text-truncate" title="Original: ${escapeHtml(badgeSource)}">✦ ${escapeHtml(badgeSource)}</span>` : ''}
+        </div>
+        <div class="track-artist text-truncate">
+          <a
+            href="${buildLastFmArtistUrl(artist)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="track-link"
+            title="Open artist on Last.fm"
+          >${escapeHtml(artist)}</a>${album ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>` : ''}
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center gap-2">
+        <button
+          type="button"
+          class="override-btn js-quick-override"
+          data-match-title="${escapeHtml(srcTitle)}"
+          data-match-artist="${escapeHtml(srcArtist)}"
+          data-target-title="${escapeHtml(title)}"
+          data-target-artist="${escapeHtml(artist)}"
+          title="Create custom override rule for this track"
+        >Override</button>
+
+        <div class="scrobble-meta">
+          ${
+            isNowPlaying
+              ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
+              : `<span class="time-label">${timeLabel}</span>`
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDashboard(data) {
+  const feedEl = document.getElementById('track-feed');
+  const totalEl = document.getElementById('scrobble-total');
+  const purgedEl = document.getElementById('purged-total');
+
+  const history = Array.isArray(data.history) ? data.history : [];
+  totalEl.textContent = history.length;
+
+  const historyPurged = history.filter(
+    (item) => item.originalTitle !== item.normalizedTitle
+  ).length;
+  const nowPlayingPurged =
+    data.nowPlaying &&
+    data.nowPlaying.isPlaying &&
+    (data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
+      data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist)
+      ? 1
+      : 0;
+
+  purgedEl.textContent = historyPurged + nowPlayingPurged;
+
+  const rows = [];
+
+  if (data.nowPlaying && data.nowPlaying.isPlaying) {
+    const npPurged =
+      data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
+      data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist;
+
+    if (currentView === 'all' || npPurged) {
+      rows.push(
+        renderTrackRow({
+          albumArt: data.nowPlaying.albumArt,
+          title: data.nowPlaying.normalizedTitle,
+          artist: data.nowPlaying.normalizedArtist,
+          album: data.nowPlaying.album,
+          originalTitle: data.nowPlaying.originalTitle,
+          originalArtist: data.nowPlaying.originalArtist,
+          isNowPlaying: true,
+        })
+      );
+    }
+  }
+
+  for (const item of history) {
+    const itemPurged = item.originalTitle !== item.normalizedTitle;
+    if (currentView === 'all' || itemPurged) {
+      rows.push(
+        renderTrackRow({
+          albumArt: item.albumArt,
+          title: item.normalizedTitle,
+          artist: item.artist,
+          album: item.album,
+          originalTitle: item.originalTitle,
+          isNowPlaying: false,
+          timeLabel: timeAgo(item.scrobbledAt),
+        })
+      );
+    }
+  }
+
+  if (rows.length === 0) {
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No tracks to display. Play a song on Spotify to start scrobbling!</div>`;
+  } else {
+    feedEl.innerHTML = rows.join('');
+  }
+}
+
+function renderOverridesList() {
+  const listEl = document.getElementById('overrides-list');
+  if (overridesData.length === 0) {
+    listEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">No custom rules yet. Click <b>+ New Rule</b> or hover over any track and click <b>Override</b> to add one!</div>`;
+    return;
+  }
+
+  listEl.innerHTML = overridesData
+    .map(
+      (rule) => `
+    <div class="track-row justify-content-between">
+      <div class="overflow-hidden">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <span class="small text-secondary">${escapeHtml(rule.matchArtist || '*')} - ${escapeHtml(rule.matchTitle || '*')}</span>
+          <span style="color: var(--pink-accent);">→</span>
+          <span class="fw-bold text-white">${escapeHtml(rule.targetArtist || '(keep)')} - ${escapeHtml(rule.targetTitle || '(keep)')}</span>
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-shrink-0">
+        <button class="btn btn-sm btn-outline-secondary py-0 px-2 js-edit-rule" data-id="${rule.id}" style="font-size: 0.75rem;">Edit</button>
+        <button class="btn btn-sm btn-outline-danger py-0 px-2 js-delete-rule" data-id="${rule.id}" style="font-size: 0.75rem;">Delete</button>
+      </div>
+    </div>
+  `
+    )
+    .join('');
+}
+
+async function saveOverrideRule() {
+  const id = document.getElementById('rule-id').value;
+  const payload = {
+    matchTitle: document.getElementById('rule-match-title').value,
+    matchArtist: document.getElementById('rule-match-artist').value,
+    targetTitle: document.getElementById('rule-target-title').value,
+    targetArtist: document.getElementById('rule-target-artist').value,
+  };
+
+  const url = id ? `/api/overrides/${id}` : '/api/overrides';
+  const method = id ? 'PUT' : 'POST';
+
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const err = await res.json();
+    alert(err.error || 'Failed to save override rule.');
+    return;
+  }
+
+  if (overrideModalInstance) {
+    overrideModalInstance.hide();
+  }
+  await fetchOverrides();
+}
+
+async function deleteOverrideRule(id) {
+  if (!confirm('Delete this override rule?')) return;
+  const res = await fetch(`/api/overrides/${id}`, { method: 'DELETE' });
+  if (res.ok) {
+    await fetchOverrides();
+  }
+}
+
+async function fetchOverrides() {
+  try {
+    const res = await fetch('/api/overrides');
+    if (!res.ok) return;
+    overridesData = await res.json();
+    document.getElementById('override-count-badge').textContent = overridesData.length;
+    document.getElementById('rules-total').textContent = overridesData.length;
+    if (currentView === 'overrides') {
+      renderOverridesList();
+    }
+  } catch (err) {
+    console.warn('Failed to fetch overrides:', err);
+  }
+}
+
+async function updateFeed() {
+  try {
+    const res = await fetch('/api/dashboard');
+    if (!res.ok) throw new Error('API Error');
+    latestData = await res.json();
+
+    document.getElementById('status-dot').className = 'pulse-dot';
+    document.getElementById('status-text').textContent = 'Live · 10s';
+
+    if (currentView !== 'overrides') {
+      renderDashboard(latestData);
+    }
+  } catch (err) {
+    document.getElementById('status-dot').className = 'pulse-dot offline';
+    document.getElementById('status-text').textContent = 'Offline';
+  }
+}
+
+function initApp() {
+  const modalEl = document.getElementById('overrideModal');
+  if (modalEl && window.bootstrap) {
+    overrideModalInstance = new bootstrap.Modal(modalEl);
+  }
+
+  document.getElementById('tab-all').addEventListener('click', (e) => {
+    e.preventDefault();
+    setView('all');
+  });
+  document.getElementById('tab-purged').addEventListener('click', (e) => {
+    e.preventDefault();
+    setView('purged');
+  });
+  document.getElementById('tab-overrides').addEventListener('click', (e) => {
+    e.preventDefault();
+    setView('overrides');
+  });
+
+  document.getElementById('btn-new-rule').addEventListener('click', () => openOverrideModal());
+  document.getElementById('btn-save-rule').addEventListener('click', saveOverrideRule);
+
+  document.getElementById('track-feed').addEventListener('click', (e) => {
+    const btn = e.target.closest('.js-quick-override');
+    if (!btn) return;
+    openOverrideModal({
+      matchTitle: btn.dataset.matchTitle,
+      matchArtist: btn.dataset.matchArtist,
+      targetTitle: btn.dataset.targetTitle,
+      targetArtist: btn.dataset.targetArtist,
+    });
+  });
+
+  document.getElementById('overrides-list').addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.js-edit-rule');
+    if (editBtn) {
+      const rule = overridesData.find((r) => r.id === editBtn.dataset.id);
+      if (rule) openOverrideModal(rule);
+      return;
+    }
+
+    const delBtn = e.target.closest('.js-delete-rule');
+    if (delBtn) {
+      deleteOverrideRule(delBtn.dataset.id);
+    }
+  });
+
+  fetchOverrides();
+  updateFeed();
+  setInterval(updateFeed, 5000);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}
