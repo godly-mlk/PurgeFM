@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-bs-theme="dark">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,231 +9,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-  <style>
-    :root {
-      --bg-body: #18191f;
-      --bg-navbar: #121318;
-      --bg-card: #21232b;
-      --bg-row-hover: #282b35;
-      --border-color: #2f323d;
-      --pink-accent: #f472b6;
-      --pink-soft: rgba(244, 114, 182, 0.14);
-      --text-primary: #f4f4f6;
-      --text-secondary: #b4b7c2;
-      --text-muted: #828694;
-    }
-
-    body {
-      background-color: var(--bg-body);
-      color: var(--text-primary);
-      font-family: 'Plus Jakarta Sans', 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-      min-height: 100vh;
-    }
-
-    /* 상단 Navbar */
-    .top-navbar {
-      background-color: var(--bg-navbar);
-      border-bottom: 1px solid var(--border-color);
-      padding: 0.75rem 0;
-    }
-
-    .navbar-brand {
-      font-weight: 800;
-      font-size: 1.35rem;
-      letter-spacing: -0.03em;
-      color: var(--text-primary) !important;
-    }
-    .navbar-brand span {
-      color: var(--pink-accent);
-    }
-
-    .nav-link-custom {
-      color: var(--text-secondary);
-      font-size: 0.9rem;
-      font-weight: 600;
-      padding: 0.45rem 0.85rem;
-      border-radius: 8px;
-      text-decoration: none;
-      transition: all 0.15s ease;
-    }
-    .nav-link-custom:hover {
-      color: var(--text-primary);
-      background-color: rgba(255, 255, 255, 0.05);
-    }
-    .nav-link-custom.active {
-      color: var(--pink-accent);
-      background-color: var(--pink-soft);
-    }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      background-color: var(--bg-card);
-      border: 1px solid var(--border-color);
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-    }
-
-    .pulse-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background-color: #34d399;
-      box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
-      animation: pulse 2s infinite;
-    }
-    .pulse-dot.offline {
-      background-color: #f87171;
-      box-shadow: none;
-      animation: none;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
-    }
-
-    /* 가운데 메인 컨테이너 */
-    .main-container {
-      max-width: 860px;
-    }
-
-    /* 상단 요약 바 */
-    .summary-strip {
-      background-color: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 14px 20px;
-    }
-
-    /* 트랙리스트 패널 */
-    .tracklist-card {
-      background-color: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-
-    .tracklist-header {
-      padding: 14px 20px;
-      border-bottom: 1px solid var(--border-color);
-      background-color: rgba(255, 255, 255, 0.02);
-    }
-
-    .track-row {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--border-color);
-      transition: background-color 0.15s ease;
-    }
-    .track-row:last-child {
-      border-bottom: none;
-    }
-    .track-row:hover {
-      background-color: var(--bg-row-hover);
-    }
-
-    /* 현재 재생 중 강조 */
-    .track-row.is-now-playing {
-      background-color: rgba(244, 114, 182, 0.09);
-      border-left: 4px solid var(--pink-accent);
-      padding-left: 16px;
-    }
-
-    .cover-thumb {
-      width: 44px;
-      height: 44px;
-      border-radius: 6px;
-      object-fit: cover;
-      background-color: #2c2f3a;
-      flex-shrink: 0;
-    }
-
-    .track-title {
-      font-weight: 700;
-      font-size: 0.95rem;
-      color: var(--text-primary);
-    }
-
-    .track-artist {
-      font-size: 0.85rem;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
-
-    .purged-tag {
-      display: inline-flex;
-      align-items: center;
-      font-size: 0.73rem;
-      font-weight: 600;
-      color: var(--pink-accent);
-      background-color: var(--pink-soft);
-      border: 1px solid rgba(244, 114, 182, 0.3);
-      padding: 1px 8px;
-      border-radius: 999px;
-      max-width: 220px;
-    }
-
-    .scrobble-meta {
-      text-align: right;
-      white-space: nowrap;
-      flex-shrink: 0;
-      min-width: 120px;
-    }
-
-    .time-label {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      font-weight: 500;
-    }
-
-    /* 이퀄라이저 애니메이션 */
-    .eq-bars {
-      display: inline-flex;
-      align-items: flex-end;
-      gap: 2.5px;
-      height: 13px;
-      margin-right: 6px;
-      vertical-align: middle;
-    }
-    .eq-bars span {
-      display: block;
-      width: 2.5px;
-      border-radius: 2px;
-      background-color: var(--pink-accent);
-      animation: eq-dance 0.85s infinite ease-in-out alternate;
-    }
-    .eq-bars span:nth-child(1) { animation-delay: 0.0s; }
-    .eq-bars span:nth-child(2) { animation-delay: 0.25s; }
-    .eq-bars span:nth-child(3) { animation-delay: 0.45s; }
-    .eq-bars span:nth-child(4) { animation-delay: 0.15s; }
-    @keyframes eq-dance {
-      0% { height: 3px; }
-      100% { height: 13px; }
-    }
-
-    .now-playing-text {
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--pink-accent);
-    }
-  </style>
+  <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
-  <!-- 상단 Navbar -->
   <nav class="top-navbar sticky-top">
     <div class="container main-container d-flex justify-content-between align-items-center">
       <div class="d-flex align-items-center gap-4">
         <a class="navbar-brand m-0" href="/">Purge<span>FM</span></a>
-        <div class="d-none d-sm-flex align-items-center gap-1">
-          <a href="#" class="nav-link-custom active" id="tab-all" onclick="setFilter('all', event)">Recent Tracks</a>
-          <a href="#" class="nav-link-custom" id="tab-purged" onclick="setFilter('purged', event)">Purged Only</a>
-          <a href="https://www.last.fm" target="_blank" rel="noopener" class="nav-link-custom">Last.fm ↗</a>
+        <div class="d-flex align-items-center gap-1">
+          <a href="#" class="nav-link-custom active" id="tab-all">Recent Tracks</a>
+          <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
+          <a href="#" class="nav-link-custom" id="tab-overrides">
+            Overrides <span id="override-count-badge" class="badge rounded-pill ms-1" style="background-color: var(--pink-soft); color: var(--pink-accent);">0</span>
+          </a>
         </div>
       </div>
 
@@ -244,9 +32,7 @@
     </div>
   </nav>
 
-  <!-- 가운데 메인 영역 -->
   <main class="container main-container py-4">
-    <!-- 상단 통계 스트립 -->
     <div class="summary-strip d-flex justify-content-between align-items-center mb-3">
       <div class="d-flex align-items-center gap-4">
         <div>
@@ -258,14 +44,18 @@
           <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">TITLES PURGED</div>
           <div id="purged-total" class="fs-5 fw-bold" style="color: var(--pink-accent);">0</div>
         </div>
+        <div style="width: 1px; height: 28px; background-color: var(--border-color);"></div>
+        <div>
+          <div class="small" style="color: var(--text-muted); font-size: 0.75rem;">CUSTOM RULES</div>
+          <div id="rules-total" class="fs-5 fw-bold text-white">0</div>
+        </div>
       </div>
-      <div class="text-end d-none d-md-block">
-        <span class="small" style="color: var(--text-muted);">Spotify → Last.fm Clean Scrobbler</span>
+      <div>
+        <button type="button" class="btn btn-sm btn-pink px-3 rounded-pill" id="btn-new-rule">+ New Rule</button>
       </div>
     </div>
 
-    <!-- 가운데 트랙리스트 카드 -->
-    <div class="tracklist-card">
+    <div id="tracks-panel" class="tracklist-card">
       <div class="tracklist-header d-flex justify-content-between align-items-center">
         <span id="feed-heading" class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; color: var(--text-secondary);">
           Recent Tracks
@@ -277,160 +67,65 @@
 
       <div id="track-feed">
         <div class="p-5 text-center small" style="color: var(--text-muted);">
-          트랙 목록을 불러오는 중...
+          Loading tracks...
+        </div>
+      </div>
+    </div>
+
+    <div id="overrides-panel" class="tracklist-card d-none">
+      <div class="tracklist-header d-flex justify-content-between align-items-center">
+        <span class="fw-bold small text-uppercase" style="letter-spacing: 0.05em; color: var(--text-secondary);">
+          Custom Override Rules
+        </span>
+        <span class="small" style="color: var(--text-muted); font-size: 0.78rem;">
+          Takes priority over automatic parsing
+        </span>
+      </div>
+
+      <div id="overrides-list">
+        <div class="p-5 text-center small" style="color: var(--text-muted);">
+          No custom override rules configured.
         </div>
       </div>
     </div>
   </main>
 
-  <script>
-    let currentFilter = 'all';
-    let latestData = null;
-
-    function setFilter(mode, e) {
-      if (e) e.preventDefault();
-      currentFilter = mode;
-      document.getElementById('tab-all').classList.toggle('active', mode === 'all');
-      document.getElementById('tab-purged').classList.toggle('active', mode === 'purged');
-      document.getElementById('feed-heading').textContent =
-        mode === 'purged' ? 'Purged Tracks Only' : 'Recent Tracks';
-      if (latestData) renderDashboard(latestData);
-    }
-
-    function timeAgo(isoString) {
-      const diffSec = Math.floor((Date.now() - new Date(isoString).getTime()) / 1000);
-      if (diffSec < 60) return '방금 전';
-      const diffMin = Math.floor(diffSec / 60);
-      if (diffMin < 60) return `${diffMin}분 전`;
-      const diffHour = Math.floor(diffMin / 60);
-      if (diffHour < 24) return `${diffHour}시간 전`;
-      return `${Math.floor(diffHour / 24)}일 전`;
-    }
-
-    function escapeHtml(str) {
-      if (!str) return '';
-      return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    function renderTrackRow({ albumArt, title, artist, album, originalTitle, originalArtist, isNowPlaying, timeLabel }) {
-      const titleChanged = originalTitle && originalTitle !== title;
-      const artistChanged = originalArtist && originalArtist !== artist;
-      const wasNormalized = titleChanged || artistChanged;
-      const badgeSource = titleChanged ? originalTitle : originalArtist;
-
-      return `
-        <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
-          <img src="${albumArt || ''}" class="cover-thumb ${albumArt ? '' : 'opacity-25'}" alt="" />
-
-          <div class="flex-grow-1 overflow-hidden">
-            <div class="d-flex align-items-center gap-2">
-              <span class="track-title text-truncate">${escapeHtml(title)}</span>
-              ${wasNormalized ? `<span class="purged-tag text-truncate" title="원제: ${escapeHtml(badgeSource)}">✦ ${escapeHtml(badgeSource)}</span>` : ''}
-            </div>
-            <div class="track-artist text-truncate">
-              ${escapeHtml(artist)}${album ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>` : ''}
-            </div>
+  <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header border-secondary-subtle">
+          <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">New Custom Override Rule</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="rule-id" />
+          <div class="mb-3">
+            <label class="form-label small fw-semibold text-secondary">Match Spotify Track Title</label>
+            <input type="text" class="form-control form-control-sm" id="rule-match-title" placeholder="e.g. 밤양갱 (Leave blank to match entire artist)" />
           </div>
-
-          <div class="scrobble-meta">
-            ${
-              isNowPlaying
-                ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
-                : `<span class="time-label">${timeLabel}</span>`
-            }
+          <div class="mb-3">
+            <label class="form-label small fw-semibold text-secondary">Match Spotify Artist</label>
+            <input type="text" class="form-control form-control-sm" id="rule-match-artist" placeholder="e.g. 비비 (BIBI)" />
+          </div>
+          <hr class="border-secondary-subtle my-3" />
+          <div class="mb-3">
+            <label class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Track Title</label>
+            <input type="text" class="form-control form-control-sm" id="rule-target-title" placeholder="e.g. Bam Yang Gang (Leave blank to keep original)" />
+          </div>
+          <div class="mb-1">
+            <label class="form-label small fw-semibold" style="color: var(--pink-accent);">Target Last.fm Artist</label>
+            <input type="text" class="form-control form-control-sm" id="rule-target-artist" placeholder="e.g. BIBI (Leave blank to keep original)" />
           </div>
         </div>
-      `;
-    }
+        <div class="modal-footer border-secondary-subtle">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-rule">Save Rule</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    function renderDashboard(data) {
-      const feedEl = document.getElementById('track-feed');
-      const totalEl = document.getElementById('scrobble-total');
-      const purgedEl = document.getElementById('purged-total');
-
-      totalEl.textContent = data.history.length;
-
-      const historyPurged = data.history.filter(
-        (item) => item.originalTitle !== item.normalizedTitle
-      ).length;
-      const nowPlayingPurged =
-        data.nowPlaying &&
-        data.nowPlaying.isPlaying &&
-        (data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
-          data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist)
-          ? 1
-          : 0;
-
-      purgedEl.textContent = historyPurged + nowPlayingPurged;
-
-      const rows = [];
-
-      if (data.nowPlaying && data.nowPlaying.isPlaying) {
-        const npPurged =
-          data.nowPlaying.originalTitle !== data.nowPlaying.normalizedTitle ||
-          data.nowPlaying.originalArtist !== data.nowPlaying.normalizedArtist;
-
-        if (currentFilter === 'all' || npPurged) {
-          rows.push(
-            renderTrackRow({
-              albumArt: data.nowPlaying.albumArt,
-              title: data.nowPlaying.normalizedTitle,
-              artist: data.nowPlaying.normalizedArtist,
-              album: data.nowPlaying.album,
-              originalTitle: data.nowPlaying.originalTitle,
-              originalArtist: data.nowPlaying.originalArtist,
-              isNowPlaying: true,
-            })
-          );
-        }
-      }
-
-      for (const item of data.history) {
-        const itemPurged = item.originalTitle !== item.normalizedTitle;
-        if (currentFilter === 'all' || itemPurged) {
-          rows.push(
-            renderTrackRow({
-              albumArt: item.albumArt,
-              title: item.normalizedTitle,
-              artist: item.artist,
-              album: item.album,
-              originalTitle: item.originalTitle,
-              isNowPlaying: false,
-              timeLabel: timeAgo(item.scrobbledAt),
-            })
-          );
-        }
-      }
-
-      if (rows.length === 0) {
-        feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);">표시할 트랙이 없습니다. Spotify에서 음악을 재생해 보세요!</div>`;
-      } else {
-        feedEl.innerHTML = rows.join('');
-      }
-    }
-
-    async function updateFeed() {
-      try {
-        const res = await fetch('/api/dashboard');
-        if (!res.ok) throw new Error('API Error');
-        latestData = await res.json();
-
-        document.getElementById('status-dot').className = 'pulse-dot';
-        document.getElementById('status-text').textContent = 'Live · 10s';
-
-        renderDashboard(latestData);
-      } catch (err) {
-        document.getElementById('status-dot').className = 'pulse-dot offline';
-        document.getElementById('status-text').textContent = 'Offline';
-      }
-    }
-
-    updateFeed();
-    setInterval(updateFeed, 5000);
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="/js/app.js"></script>
 </body>
 </html>

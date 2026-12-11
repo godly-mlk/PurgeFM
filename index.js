@@ -43,6 +43,12 @@ import {
   getDashboardState,
   resolveNormalizedTrack,
 } from './services/poller.js';
+import {
+  getAllOverrides,
+  createOverride,
+  updateOverride,
+  deleteOverride,
+} from './services/overrides.js';
 
 dotenv.config();
 
@@ -54,6 +60,35 @@ app.use(express.json());
 
 app.get('/api/dashboard', (req, res) => {
   res.json(getDashboardState());
+});
+
+app.get('/api/overrides', (req, res) => {
+  res.json(getAllOverrides());
+});
+
+app.post('/api/overrides', (req, res) => {
+  const { matchTitle, matchArtist, targetTitle, targetArtist } = req.body;
+  if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist)) {
+    return res.status(400).json({ error: 'Match criteria and target title or artist are required.' });
+  }
+  const created = createOverride({ matchTitle, matchArtist, targetTitle, targetArtist });
+  res.status(201).json(created);
+});
+
+app.put('/api/overrides/:id', (req, res) => {
+  const updated = updateOverride(req.params.id, req.body);
+  if (!updated) {
+    return res.status(404).json({ error: 'Override rule not found.' });
+  }
+  res.json(updated);
+});
+
+app.delete('/api/overrides/:id', (req, res) => {
+  const deleted = deleteOverride(req.params.id);
+  if (!deleted) {
+    return res.status(404).json({ error: 'Override rule not found.' });
+  }
+  res.json({ success: true });
 });
 
 app.get('/login', (req, res) => {

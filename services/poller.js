@@ -5,6 +5,7 @@ import {
   extractEnglishFromBilingual,
 } from './musicbrainz.js';
 import { updateNowPlaying, scrobbleTrack, getRecentScrobbles } from './lastfm.js';
+import { findMatchingOverride } from './overrides.js';
 
 let currentTrackKey = null;
 let startedAtSec = null;
@@ -24,6 +25,15 @@ export function getDashboardState() {
 }
 
 export async function resolveNormalizedTrack(track) {
+  const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
+  if (matchedRule) {
+    return {
+      finalTitle: matchedRule.targetTitle || track.localizedTitle,
+      finalArtist: matchedRule.targetArtist || track.localizedArtist,
+      mbMetadata: null,
+      overridden: true,
+    };
+  }
   const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
   const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
 
