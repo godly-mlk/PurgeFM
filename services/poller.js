@@ -5,7 +5,7 @@ import {
   extractEnglishFromBilingual,
 } from './musicbrainz.js';
 import { updateNowPlaying, scrobbleTrack, getRecentScrobbles } from './lastfm.js';
-import { findMatchingOverride } from './overrides.js';
+import { findMatchingOverride, getAllOverrides } from './overrides.js';
 import { query, isDbEnabled } from '../db/index.js';
 
 const DEFAULT_USER_ID = 'default';
@@ -20,8 +20,6 @@ let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
 const MAX_HISTORY = 30;
 const albumArtCache = new Map();
-const recentScrobbleCooldownMs = new Map();
-const SCROBBLE_COOLDOWN_WINDOW_MS = 120000;
 
 export function getDashboardState() {
   return {
@@ -194,7 +192,6 @@ async function saveScrobbleToDb(entry) {
       ]
     );
 
-    // Prune older rows beyond MAX_HISTORY so PostgreSQL stays capped at 30 recent scrobbles.
     await query(
       `DELETE FROM scrobbles
        WHERE user_id = $1
@@ -241,132 +238,98 @@ async function loadScrobblesFromDb() {
   }
 }
 
+function inferOriginalFromOverrides(normTitle, normArtist, normAlbum) {
+  const rules = getAllOverrides();
+  const tKey = (normTitle || '').trim().toLowerCase();
+  const aKey = (normArtist || '').trim().toLowerCase();
+  const alKey = (normAlbum || '').trim().toLowerCase();
+
+  const matched = rules.find((rule) => {
+    const targetTitle = (rule.targetTitle || '').trim().toLowerCase();
+    const targetArtist = (rule.targetArtist || '').trim().toLowerCase();
+    const targetAlbum = (rule.targetAlbum || '').trim().toLowerCase();
+
+    return (
+      (targetTitle && targetTitle === tKey) ||
+      (targetArtist && targetArtist === aKey) ||
+      (targetAlbum && targetAlbum === alKey)
+    );
+  });
+
+  if (!matched) return null;
+
+  return {
+    originalTitle: matched.matchTitle || normTitle,
+    originalArtist: matched.matchArtist || normArtist,
+  };
+}
+
 export async function syncScrobblesWithLastFm() {
   try {
     const lfmRecent = await getRecentScrobbles(MAX_HISTORY);
-    if (!Array.isArray(lfmRecent)) return { removed: 0, total: scrobbleHistory.length };
+    if (!Array.isArray(lfmRecent)) return { synced: false, total: scrobbleHistory.length };
 
     lastSyncAtMs = Date.now();
 
-    const lfmPool = lfmRecent.map((item) => ({
-      key: `${(item.artist || '').trim().toLowerCase()}::${(item.normalizedTitle || '').trim().toLowerCase()}`,
-      tsMs: item.scrobbledAt ? new Date(item.scrobbledAt).getTime() : 0,
-      matched: false,
-    }));
-
-    const oldestLfmTs = lfmPool.reduce(
-      (min, cur) => (cur.tsMs > 0 && cur.tsMs < min ? cur.tsMs : min),
-      Infinity
-    );
-
-    const kept = [];
-    const deletedEntries = [];
-
-    for (const entry of scrobbleHistory) {
-      const entryTs = new Date(entry.scrobbledAt).getTime();
-      const entryKey = `${(entry.artist || '').trim().toLowerCase()}::${(entry.normalizedTitle || '').trim().toLowerCase()}`;
-
-      // Grace period for recently committed scrobbles so Last.fm indexing lag does not drop them.
-      if (Date.now() - entryTs < SCROBBLE_COOLDOWN_WINDOW_MS) {
-        kept.push(entry);
-        continue;
+    const prevByKey = new Map();
+    for (const item of scrobbleHistory) {
+      const key = `${(item.artist || '').trim().toLowerCase()}::${(item.normalizedTitle || '').trim().toLowerCase()}`;
+      if (!prevByKey.has(key)) {
+        prevByKey.set(key, item);
       }
+    }
 
-      if (oldestLfmTs !== Infinity && entryTs < oldestLfmTs - 120000) {
-        kept.push(entry);
-        continue;
-      }
-
-      const matchIdx = lfmPool.findIndex(
-        (cand) =>
-          !cand.matched &&
-          cand.key === entryKey &&
-          Math.abs(cand.tsMs - entryTs) <= 180000
+    const syncedList = lfmRecent.slice(0, MAX_HISTORY).map((item) => {
+      const normTitle = item.normalizedTitle || item.originalTitle || '';
+      const normArtist = item.artist || '';
+      const normAlbum = item.album || '';
+      const key = `${normArtist.trim().toLowerCase()}::${normTitle.trim().toLowerCase()}`;
+      const matchedPrev = prevByKey.get(key);
+      const inferred = inferOriginalFromOverrides(
+        normTitle,
+        normArtist,
+        normAlbum || matchedPrev?.album || ''
       );
 
-      if (matchIdx !== -1) {
-        lfmPool[matchIdx].matched = true;
-        kept.push(entry);
-      } else {
-        deletedEntries.push(entry);
-      }
-    }
+      return {
+        dbId: matchedPrev?.dbId ?? null,
+        trackId: matchedPrev?.trackId ?? null,
+        originalTitle:
+          matchedPrev?.originalTitle && matchedPrev.originalTitle !== normTitle
+            ? matchedPrev.originalTitle
+            : inferred?.originalTitle || item.originalTitle || normTitle,
+        normalizedTitle: normTitle,
+        originalArtist:
+          matchedPrev?.originalArtist && matchedPrev.originalArtist !== normArtist
+            ? matchedPrev.originalArtist
+            : inferred?.originalArtist || normArtist,
+        artist: normArtist,
+        album: normAlbum || matchedPrev?.album || '',
+        albumArt: item.albumArt || matchedPrev?.albumArt || null,
+        scrobbledAt: item.scrobbledAt || new Date().toISOString(),
+      };
+    });
 
-    if (deletedEntries.length > 0) {
-      scrobbleHistory.length = 0;
-      scrobbleHistory.push(...kept);
+    scrobbleHistory.length = 0;
+    scrobbleHistory.push(...syncedList);
 
-      if (isDbEnabled()) {
-        for (const del of deletedEntries) {
-          if (del.dbId) {
-            await query(`DELETE FROM scrobbles WHERE id = $1 AND user_id = $2`, [
-              del.dbId,
-              DEFAULT_USER_ID,
-            ]);
-          } else {
-            await query(
-              `DELETE FROM scrobbles
-               WHERE user_id = $1
-                 AND LOWER(artist) = LOWER($2)
-                 AND LOWER(normalized_title) = LOWER($3)
-                 AND ABS(EXTRACT(EPOCH FROM (scrobbled_at - $4::timestamptz))) <= 180`,
-              [DEFAULT_USER_ID, del.artist, del.normalizedTitle, del.scrobbledAt]
-            );
-          }
-        }
-      }
-
-      console.log(`[SYNC] Removed ${deletedEntries.length} deleted scrobble(s) from PurgeFM & DB.`);
-    }
-
-    return { removed: deletedEntries.length, total: scrobbleHistory.length };
+    return { synced: true, total: scrobbleHistory.length };
   } catch (err) {
     console.warn('[WARN] Last.fm scrobble sync failed:', err.message);
-    return { removed: 0, total: scrobbleHistory.length, error: err.message };
+    return { synced: false, total: scrobbleHistory.length, error: err.message };
   }
 }
 
-function getCooldownKeys(session) {
-  const keys = [];
-  const metaKey = `${(session.finalArtist || '').trim().toLowerCase()}::${(session.finalTitle || '').trim().toLowerCase()}`;
-  if (metaKey !== '::') keys.push(metaKey);
-  if (session.trackId) keys.push(`track:${session.trackId}`);
-  return keys;
-}
-
-function isWithinScrobbleCooldown(session) {
-  const now = Date.now();
-  for (const [k, ts] of recentScrobbleCooldownMs.entries()) {
-    if (now - ts >= SCROBBLE_COOLDOWN_WINDOW_MS) {
-      recentScrobbleCooldownMs.delete(k);
-    }
-  }
-  return getCooldownKeys(session).some((k) => {
-    const prevTs = recentScrobbleCooldownMs.get(k);
-    return prevTs && now - prevTs < SCROBBLE_COOLDOWN_WINDOW_MS;
-  });
-}
-
-function markScrobbleCooldown(session) {
-  const now = Date.now();
-  for (const k of getCooldownKeys(session)) {
-    recentScrobbleCooldownMs.set(k, now);
-  }
-}
-
-// Guard against duplicate scrobbles across server restarts or rapid duplicate triggers.
+// Only blocks immediate split/skip duplicate firings within 60s; allows normal song repeats and streaks.
 function isDuplicateOfLatestScrobble(session) {
-  if (isWithinScrobbleCooldown(session)) return true;
-
   const latest = scrobbleHistory[0];
   if (!latest) return false;
 
   const latestMs = new Date(latest.scrobbledAt).getTime();
   if (Number.isNaN(latestMs)) return false;
 
-  const elapsedSinceLatestSec = (Date.now() - latestMs) / 1000;
-  const maxWindowSec = Math.max(session.durationSec + 60, 240);
-  if (elapsedSinceLatestSec > maxWindowSec) return false;
+  const elapsedSinceLatestSec = Math.abs(Date.now() - latestMs) / 1000;
+  if (elapsedSinceLatestSec > 60) return false;
 
   const sameTrackId =
     session.trackId && latest.trackId && session.trackId === latest.trackId;
@@ -396,14 +359,12 @@ async function finalizeActiveSession(session) {
 
   if (isDuplicateOfLatestScrobble(session)) {
     console.log(
-      `[DUPLICATE GUARD] Ignored duplicate scrobble within cooldown/window: ${session.finalArtist} - ${session.finalTitle}`
+      `[DUPLICATE GUARD] Ignored duplicate scrobble within 60s: ${session.finalArtist} - ${session.finalTitle}`
     );
     return;
   }
 
   try {
-    markScrobbleCooldown(session);
-
     await scrobbleTrack({
       artist: session.finalArtist,
       track: session.finalTitle,
@@ -445,7 +406,7 @@ async function pollPlayback() {
   isPolling = true;
 
   try {
-    if (Date.now() - lastSyncAtMs >= 60000) {
+    if (Date.now() - lastSyncAtMs >= 20000) {
       await syncScrobblesWithLastFm();
     }
 
@@ -468,7 +429,6 @@ async function pollPlayback() {
     const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } =
       await resolveNormalizedTrack(track);
 
-    // Anchor session identity to raw Spotify track ID / original metadata so rule edits do not split one play.
     const trackKey =
       track.trackId ||
       `${(track.localizedArtist || '').trim().toLowerCase()}::${(track.localizedTitle || '').trim().toLowerCase()}`;
@@ -522,7 +482,6 @@ async function pollPlayback() {
         finalized: false,
       };
 
-      // Avoid re-sending Now Playing on the very first poll if the track was already scrobbled before restart.
       if (!(isInitialBootPoll && isDuplicateOfLatestScrobble(activeSession))) {
         await updateNowPlaying({
           artist: finalArtist,
@@ -534,7 +493,6 @@ async function pollPlayback() {
         console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
       }
     } else {
-      // Keep metadata and peak playback progress updated while the song is playing.
       activeSession.finalTitle = finalTitle;
       activeSession.finalArtist = finalArtist;
       activeSession.finalAlbum = finalAlbum;
