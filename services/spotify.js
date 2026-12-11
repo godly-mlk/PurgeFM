@@ -201,25 +201,27 @@ export async function getPlaylistTracks(playlistId, limit = 100) {
   }
 
   const plData = await plRes.json();
-  const items = plData.tracks?.items || [];
+  const rawContainer = plData.tracks || plData.items || {};
+  const items = Array.isArray(rawContainer) ? rawContainer : (rawContainer.items || []);
 
   const tracks = items
-    .filter((entry) => entry?.track && entry.track.type === 'track')
+    .map((entry) => ({
+      t: entry?.track || entry?.item || (entry?.type === 'track' ? entry : null),
+      addedAt: entry?.added_at || null,
+    }))
+    .filter(({ t }) => t && (t.type === 'track' || t.name))
     .slice(0, limit)
-    .map((entry) => {
-      const t = entry.track;
-      return {
-        trackId: t.id,
-        localizedTitle: t.name,
-        localizedArtist: t.artists?.[0]?.name || '',
-        allArtists: (t.artists || []).map((a) => a.name),
-        album: t.album?.name || '',
-        isrc: t.external_ids?.isrc || null,
-        durationMs: t.duration_ms,
-        albumArt: t.album?.images?.[0]?.url || null,
-        addedAt: entry.added_at,
-      };
-    });
+    .map(({ t, addedAt }) => ({
+      trackId: t.id,
+      localizedTitle: t.name,
+      localizedArtist: t.artists?.[0]?.name || '',
+      allArtists: (t.artists || []).map((a) => a.name),
+      album: t.album?.name || '',
+      isrc: t.external_ids?.isrc || null,
+      durationMs: t.duration_ms,
+      albumArt: t.album?.images?.[0]?.url || null,
+      addedAt,
+    }));
 
   return {
     id: plData.id,
@@ -227,7 +229,7 @@ export async function getPlaylistTracks(playlistId, limit = 100) {
     description: plData.description || '',
     image: plData.images?.[0]?.url || null,
     owner: plData.owner?.display_name || '',
-    totalTracks: plData.tracks?.total ?? tracks.length,
+    totalTracks: plData.tracks?.total ?? plData.items?.total ?? tracks.length,
     tracks,
   };
 }
