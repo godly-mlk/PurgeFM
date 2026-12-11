@@ -23,35 +23,27 @@ export function getDashboardState() {
   };
 }
 
-async function pollPlayback() {
-  try {
-    const track = await getCurrentlyPlaying();
+export async function resolveNormalizedTrack(track) {
+  const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
+  const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
 
-    if (!track.isPlaying || !track.localizedTitle) {
-      currentTrackKey = null;
-      hasScrobbledCurrent = false;
-      latestNowPlaying = { isPlaying: false };
-      return;
+  let mbMetadata = null;
+  if (hasKoreanTitle || hasKoreanArtist) {
+    try {
+      mbMetadata = await lookupMetadataByIsrc(track.isrc);
+    } catch (mbErr) {
+      console.warn('[WARN] MusicBrainz lookup failed:', mbErr.message);
     }
+  }
 
-    const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
-    const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
+  const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
+  let finalTitle = track.localizedTitle;
+  const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
 
-    // Only query MusicBrainz when Korean characters exist to preserve native English formatting
-    let mbMetadata = null;
-    if (hasKoreanTitle || hasKoreanArtist) {
-      try {
-        mbMetadata = await lookupMetadataByIsrc(track.isrc);
-      } catch (mbErr) {
-        console.warn('[WARN] MusicBrainz lookup failed:', mbErr.message);
-      }
-    }
-
-    const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
-    let finalTitle = track.localizedTitle;
-    const finalArtist = hasKoreanArtist ? (mbMetadata?.artist || track.localizedArtist) : track.localizedArtist;
-
-    if (hasKoreanTitle) {
+  if (hasKoreanTitle) {
+    if (!/[가-힣]/.test(extractedEnglish) && extractedEnglish !== track.localizedTitle) {
+      finalTitle = extractedEnglish;
+    } else {
       let candidate = mbMetadata?.title || track.localizedTitle;
 
       if (/[가-힣]/.test(candidate) && (track.trackId || track.isrc)) {
@@ -65,14 +57,27 @@ async function pollPlayback() {
         candidate = extractEnglishFromBilingual(candidate);
       }
 
-      const isCandidateTruncated =
-        !/[가-힣]/.test(extractedEnglish) &&
-        extractedEnglish.toLowerCase().startsWith(candidate.toLowerCase()) &&
-        extractedEnglish.length > candidate.length;
-
-      finalTitle = isCandidateTruncated ? extractedEnglish : candidate;
-      finalTitle = formatToHyphenStyle(finalTitle);
+      finalTitle = candidate;
     }
+
+    finalTitle = formatToHyphenStyle(finalTitle);
+  }
+
+  return { finalTitle, finalArtist, mbMetadata };
+}
+
+async function pollPlayback() {
+  try {
+    const track = await getCurrentlyPlaying();
+
+    if (!track.isPlaying || !track.localizedTitle) {
+      currentTrackKey = null;
+      hasScrobbledCurrent = false;
+      latestNowPlaying = { isPlaying: false };
+      return;
+    }
+
+    const { finalTitle, finalArtist } = await resolveNormalizedTrack(track);
 
     latestNowPlaying = {
       isPlaying: true,
@@ -105,7 +110,6 @@ async function pollPlayback() {
       console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle}`);
     }
 
-    // Last.fm scrobble threshold: track >= 30s and played >= 50% (or 4 mins max)
     const durationSec = track.durationMs / 1000;
     const progressSec = track.progressMs / 1000;
     const scrobbleThreshold = Math.min(durationSec * 0.5, 240);
