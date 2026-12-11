@@ -96,6 +96,7 @@ function openOverrideModal(prefill = {}) {
   document.getElementById('rule-match-artist').value = prefill.matchArtist || '';
   document.getElementById('rule-target-title').value = prefill.targetTitle || '';
   document.getElementById('rule-target-artist').value = prefill.targetArtist || '';
+  document.getElementById('rule-target-album').value = prefill.targetAlbum || '';
   if (overrideModalInstance) {
     overrideModalInstance.show();
   }
@@ -141,7 +142,7 @@ function renderTrackRow({
             rel="noopener noreferrer"
             class="track-link"
             title="Open artist on Last.fm"
-          >${escapeHtml(artist)}</a>${album ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>` : ''}
+          >${escapeHtml(artist)}</a>${album ? ` <span style="color: var(--text-muted);">· \${escapeHtml(album)}</span>` : ''}
         </div>
       </div>
 
@@ -153,6 +154,7 @@ function renderTrackRow({
           data-match-artist="${escapeHtml(srcArtist)}"
           data-target-title="${escapeHtml(title)}"
           data-target-artist="${escapeHtml(artist)}"
+          data-target-album="${escapeHtml(album || '')}"
           title="Create custom override rule for this track"
         >Override</button>
 
@@ -160,7 +162,7 @@ function renderTrackRow({
           ${
             isNowPlaying
               ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
-              : `<span class="time-label">${timeLabel}</span>`
+              : `<span class="time-label">\${timeLabel}</span>`
           }
         </div>
       </div>
@@ -204,7 +206,7 @@ function renderDashboard(data) {
           albumArt: data.nowPlaying.albumArt,
           title: data.nowPlaying.normalizedTitle,
           artist: data.nowPlaying.normalizedArtist,
-          album: data.nowPlaying.album,
+          album: data.nowPlaying.normalizedAlbum || data.nowPlaying.album,
           originalTitle: data.nowPlaying.originalTitle,
           originalArtist: data.nowPlaying.originalArtist,
           isNowPlaying: true,
@@ -255,7 +257,7 @@ function renderPlaylistsSidebar() {
         <img src="${pl.image || ''}" class="playlist-cover ${pl.image ? '' : 'opacity-25'}" alt="" />
         <div class="overflow-hidden flex-grow-1">
           <div class="playlist-name text-truncate">${escapeHtml(pl.name)}</div>
-          <div class="playlist-sub text-truncate">${pl.trackCount} tracks${pl.owner ? ` · ${escapeHtml(pl.owner)}` : ''}</div>
+          <div class="playlist-sub text-truncate">${pl.trackCount} tracks${pl.owner ? ` · \${escapeHtml(pl.owner)}` : ''}</div>
         </div>
       </button>
     `
@@ -284,7 +286,7 @@ function renderSelectedPlaylist() {
         albumArt: t.albumArt,
         title: t.normalizedTitle,
         artist: t.normalizedArtist,
-        album: t.album,
+        album: t.normalizedAlbum || t.album,
         originalTitle: t.localizedTitle,
         originalArtist: t.localizedArtist,
         isNowPlaying: false,
@@ -360,6 +362,7 @@ function renderOverridesList() {
           <span class="small text-secondary">${escapeHtml(rule.matchArtist || '*')} - ${escapeHtml(rule.matchTitle || '*')}</span>
           <span style="color: var(--pink-accent);">→</span>
           <span class="fw-bold text-white">${escapeHtml(rule.targetArtist || '(keep)')} - ${escapeHtml(rule.targetTitle || '(keep)')}</span>
+          ${rule.targetAlbum ? `<span class="purged-tag">Album: \${escapeHtml(rule.targetAlbum)}</span>` : ''}
         </div>
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
@@ -379,6 +382,7 @@ async function saveOverrideRule() {
     matchArtist: document.getElementById('rule-match-artist').value,
     targetTitle: document.getElementById('rule-target-title').value,
     targetArtist: document.getElementById('rule-target-artist').value,
+    targetAlbum: document.getElementById('rule-target-album').value,
   };
 
   const url = id ? `/api/overrides/${id}` : '/api/overrides';
@@ -502,6 +506,7 @@ function initApp() {
       matchArtist: btn.dataset.matchArtist,
       targetTitle: btn.dataset.targetTitle,
       targetArtist: btn.dataset.targetArtist,
+      targetAlbum: btn.dataset.targetAlbum,
     });
   });
 
