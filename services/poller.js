@@ -25,7 +25,7 @@ export function getDashboardState() {
   return {
     serverStatus: 'running',
     pollIntervalSec: 10,
-    lastfmUsername: process.env.LASTFM_USERNAME || '',
+    lastfmUsername: process.env.LASTFM_USERNAME || 'NSWER4',
     nowPlaying: latestNowPlaying,
     history: scrobbleHistory,
   };
