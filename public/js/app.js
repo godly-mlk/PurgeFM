@@ -157,19 +157,17 @@ function renderTrackRow({
       '</span>'
     : '';
   const editBtnHtml =
-    '<button type="button" class="btn btn-sm py-0 px-2 rounded-pill js-quick-override" ' +
+    '<button type="button" class="btn btn-sm row-action-btn row-action-edit js-quick-override" ' +
     'data-match-title="' + escapeHtml(srcTitle) + '" ' +
     'data-match-artist="' + escapeHtml(srcArtist) + '" ' +
     'data-target-title="' + escapeHtml(title) + '" ' +
     'data-target-artist="' + escapeHtml(artist) + '" ' +
     'data-target-album="' + escapeHtml(album || '') + '" ' +
-    'style="font-size: 0.72rem; background-color: var(--pink-soft); color: var(--pink-accent); border: 1px solid rgba(244, 114, 182, 0.35);" ' +
     'title="Edit or create custom override rule for this track">Edit</button>';
   const deleteScrobbleBtnHtml =
     !isNowPlaying && historyIndex !== null
-      ? '<button type="button" class="btn btn-sm py-0 px-2 rounded-pill js-delete-scrobble" ' +
+      ? '<button type="button" class="btn btn-sm row-action-btn row-action-delete js-delete-scrobble" ' +
         'data-index="' + historyIndex + '" ' +
-        'style="font-size: 0.72rem; background-color: rgba(239, 68, 68, 0.12); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);" ' +
         'title="Delete scrobble">Delete</button>'
       : '';
   const metaHtml = isNowPlaying
