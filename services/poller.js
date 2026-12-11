@@ -10,19 +10,11 @@ import { query, isDbEnabled } from '../db/index.js';
 
 const DEFAULT_USER_ID = 'default';
 
-let currentTrackKey = null;
-let startedAtSec = null;
-let hasScrobbledCurrent = false;
+// Tracks the currently playing session; scrobbles are committed only when the track ends or skips.
+let activeSession = null;
 let lastSyncAtMs = 0;
-
-// Guards against overlapping poll executions and duplicate scrobble submissions.
-let isPollingTickRunning = false;
-let committingScrobbleKey = null;
-let lastCommittedGuard = { key: null, tsMs: 0 };
-const DUPLICATE_GUARD_WINDOW_MS = 20000;
-
-// Tracks the prior playback state so skipped or stopped tracks reaching 50% can be finalized.
-let previousTrackSnapshot = null;
+let isPolling = false;
+let isInitialBootPoll = true;
 
 let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
@@ -36,19 +28,6 @@ export function getDashboardState() {
     nowPlaying: latestNowPlaying,
     history: scrobbleHistory,
   };
-}
-
-function buildScrobbleGuardKey(trackMeta) {
-  const artist = (trackMeta.artist || '').trim().toLowerCase();
-  const title = (trackMeta.normalizedTitle || trackMeta.track || '').trim().toLowerCase();
-  const album = (trackMeta.album || '').trim().toLowerCase();
-  return `${artist}::${title}::${album}`;
-}
-
-function hasReachedFiftyPercentThreshold(durationSec, effectiveProgressSec) {
-  if (!Number.isFinite(durationSec) || durationSec < 30) return false;
-  const scrobbleThresholdSec = Math.min(durationSec * 0.5, 240);
-  return effectiveProgressSec >= scrobbleThresholdSec;
 }
 
 async function resolveOverrideAlbumArt(artist, album) {
@@ -186,13 +165,14 @@ export async function resolveNormalizedTrack(track) {
 }
 
 async function saveScrobbleToDb(entry) {
-  if (!isDbEnabled()) return;
+  if (!isDbEnabled()) return null;
   try {
-    await query(
+    const { rows } = await query(
       `INSERT INTO scrobbles (
         user_id, track_id, original_title, normalized_title,
         original_artist, artist, album, album_art, scrobbled_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      RETURNING id`,
       [
         DEFAULT_USER_ID,
         entry.trackId || null,
@@ -205,8 +185,10 @@ async function saveScrobbleToDb(entry) {
         entry.scrobbledAt,
       ]
     );
+    return rows[0]?.id ?? null;
   } catch (err) {
     console.error('[ERROR] Failed to persist scrobble to PostgreSQL:', err.message);
+    return null;
   }
 }
 
@@ -214,7 +196,7 @@ async function loadScrobblesFromDb() {
   if (!isDbEnabled()) return [];
   try {
     const { rows } = await query(
-      `SELECT id, original_title, normalized_title, artist, album, album_art, scrobbled_at
+      `SELECT id, track_id, original_title, normalized_title, artist, album, album_art, scrobbled_at
        FROM scrobbles
        WHERE user_id = $1
        ORDER BY scrobbled_at DESC
@@ -223,6 +205,7 @@ async function loadScrobblesFromDb() {
     );
     return rows.map((r) => ({
       dbId: r.id,
+      trackId: r.track_id || null,
       originalTitle: r.original_title,
       normalizedTitle: r.normalized_title,
       artist: r.artist,
@@ -236,92 +219,6 @@ async function loadScrobblesFromDb() {
   }
 }
 
-// Commits a scrobble once per eligible track window to Last.fm, memory history, and PostgreSQL.
-async function commitScrobbleOnce(snapshot, reason = 'threshold') {
-  if (!snapshot) return false;
-  if (hasScrobbledCurrent && snapshot.trackKey === currentTrackKey) return false;
-
-  const guardKey = buildScrobbleGuardKey(snapshot);
-  const nowMs = Date.now();
-
-  if (committingScrobbleKey === guardKey) {
-    return false;
-  }
-  if (
-    lastCommittedGuard.key === guardKey &&
-    nowMs - lastCommittedGuard.tsMs < DUPLICATE_GUARD_WINDOW_MS
-  ) {
-    console.log(`[SKIP-DUP] Blocked duplicate scrobble (${reason}): ${guardKey}`);
-    return false;
-  }
-
-  committingScrobbleKey = guardKey;
-  try {
-    const durationSec = Math.max(1, Math.floor(snapshot.durationMs / 1000));
-    const tsSec = snapshot.startedAtSec || Math.floor(nowMs / 1000) - 30;
-
-    await scrobbleTrack({
-      artist: snapshot.artist,
-      track: snapshot.normalizedTitle,
-      album: snapshot.album,
-      timestampSec: tsSec,
-      durationSec,
-    });
-
-    lastCommittedGuard = { key: guardKey, tsMs: nowMs };
-    if (snapshot.trackKey === currentTrackKey) {
-      hasScrobbledCurrent = true;
-    }
-
-    const historyEntry = {
-      trackId: snapshot.trackId,
-      originalTitle: snapshot.originalTitle,
-      normalizedTitle: snapshot.normalizedTitle,
-      originalArtist: snapshot.originalArtist,
-      artist: snapshot.artist,
-      album: snapshot.album,
-      albumArt: snapshot.albumArt,
-      scrobbledAt: new Date(nowMs).toISOString(),
-    };
-
-    scrobbleHistory.unshift(historyEntry);
-    if (scrobbleHistory.length > MAX_HISTORY) {
-      scrobbleHistory.pop();
-    }
-
-    await saveScrobbleToDb(historyEntry);
-    console.log(
-      `[SCROBBLED:${reason}] ${snapshot.artist} - ${snapshot.normalizedTitle} [${snapshot.album}]`
-    );
-    return true;
-  } finally {
-    committingScrobbleKey = null;
-  }
-}
-
-// Finalizes an active track session on skip or playback stop, committing if at least 50% was played.
-async function finalizeTrackSessionOnSkipOrEnd(reason = 'ended') {
-  if (previousTrackSnapshot && !hasScrobbledCurrent) {
-    const nowMs = Date.now();
-    const durationSec = (previousTrackSnapshot.durationMs || 0) / 1000;
-    const latestProgressSec = (previousTrackSnapshot.progressMs || 0) / 1000;
-    const elapsedSinceStartSec = previousTrackSnapshot.startedAtSec
-      ? Math.max(0, Math.floor(nowMs / 1000) - previousTrackSnapshot.startedAtSec)
-      : 0;
-    const effectiveProgressSec = Math.max(latestProgressSec, elapsedSinceStartSec);
-
-    if (hasReachedFiftyPercentThreshold(durationSec, effectiveProgressSec)) {
-      await commitScrobbleOnce(previousTrackSnapshot, reason);
-    }
-  }
-
-  previousTrackSnapshot = null;
-  currentTrackKey = null;
-  startedAtSec = null;
-  hasScrobbledCurrent = false;
-  latestNowPlaying = { isPlaying: false };
-}
-
 export async function syncScrobblesWithLastFm() {
   try {
     const lfmRecent = await getRecentScrobbles(MAX_HISTORY);
@@ -329,7 +226,6 @@ export async function syncScrobblesWithLastFm() {
 
     lastSyncAtMs = Date.now();
 
-    // Build a matchable pool of recent Last.fm scrobbles (artist + normalized title + timestamp).
     const lfmPool = lfmRecent.map((item) => ({
       key: `${(item.artist || '').trim().toLowerCase()}::${(item.normalizedTitle || '').trim().toLowerCase()}`,
       tsMs: item.scrobbledAt ? new Date(item.scrobbledAt).getTime() : 0,
@@ -348,13 +244,11 @@ export async function syncScrobblesWithLastFm() {
       const entryTs = new Date(entry.scrobbledAt).getTime();
       const entryKey = `${(entry.artist || '').trim().toLowerCase()}::${(entry.normalizedTitle || '').trim().toLowerCase()}`;
 
-      // Retain entries older than the fetched Last.fm window because absence cannot be confirmed.
       if (oldestLfmTs !== Infinity && entryTs < oldestLfmTs - 120000) {
         kept.push(entry);
         continue;
       }
 
-      // Match by normalized key and timestamp tolerance to handle repeated plays independently.
       const matchIdx = lfmPool.findIndex(
         (cand) =>
           !cand.matched &&
@@ -404,55 +298,131 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
-async function pollPlayback() {
-  if (isPollingTickRunning) return;
-  isPollingTickRunning = true;
+// Guard against duplicate scrobbles across server restarts or rapid duplicate triggers.
+function isDuplicateOfLatestScrobble(session) {
+  const latest = scrobbleHistory[0];
+  if (!latest) return false;
+
+  const latestMs = new Date(latest.scrobbledAt).getTime();
+  if (Number.isNaN(latestMs)) return false;
+
+  const elapsedSinceLatestSec = (Date.now() - latestMs) / 1000;
+  const maxWindowSec = Math.max(session.durationSec + 60, 240);
+  if (elapsedSinceLatestSec > maxWindowSec) return false;
+
+  const sameTrackId =
+    session.trackId && latest.trackId && session.trackId === latest.trackId;
+  const sameNormalizedMeta =
+    (latest.artist || '').trim().toLowerCase() ===
+      (session.finalArtist || '').trim().toLowerCase() &&
+    (latest.normalizedTitle || '').trim().toLowerCase() ===
+      (session.finalTitle || '').trim().toLowerCase();
+
+  return Boolean(sameTrackId || sameNormalizedMeta);
+}
+
+// Finalizes the previous track ONLY after it finishes, skips, or stops (provided >= 50% was played).
+async function finalizeActiveSession(session) {
+  if (!session || session.finalized) return;
+  session.finalized = true;
+
+  const scrobbleThresholdSec = Math.min(session.durationSec * 0.5, 240);
+  if (session.durationSec < 30 || session.maxProgressSec < scrobbleThresholdSec) {
+    console.log(
+      `[SKIPPED] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
+        session.maxProgressSec
+      )}s / ${Math.floor(session.durationSec)}s)`
+    );
+    return;
+  }
+
+  if (isDuplicateOfLatestScrobble(session)) {
+    console.log(
+      `[DUPLICATE GUARD] Ignored already-scrobbled track after restart: ${session.finalArtist} - ${session.finalTitle}`
+    );
+    return;
+  }
 
   try {
-    // Periodically reconcile local history with Last.fm to detect externally deleted scrobbles.
+    await scrobbleTrack({
+      artist: session.finalArtist,
+      track: session.finalTitle,
+      album: session.finalAlbum,
+      timestampSec: session.startedAtSec,
+      durationSec: Math.floor(session.durationSec),
+    });
+
+    const historyEntry = {
+      trackId: session.trackId,
+      originalTitle: session.originalTitle,
+      normalizedTitle: session.finalTitle,
+      originalArtist: session.originalArtist,
+      artist: session.finalArtist,
+      album: session.finalAlbum,
+      albumArt: session.finalAlbumArt,
+      scrobbledAt: new Date().toISOString(),
+    };
+
+    const insertedId = await saveScrobbleToDb(historyEntry);
+    if (insertedId) {
+      historyEntry.dbId = insertedId;
+    }
+
+    scrobbleHistory.unshift(historyEntry);
+    if (scrobbleHistory.length > MAX_HISTORY) {
+      scrobbleHistory.pop();
+    }
+
+    console.log(`[SCROBBLED] ${session.finalArtist} - ${session.finalTitle} [${session.finalAlbum}]`);
+  } catch (err) {
+    console.error('[ERROR] Failed to finalize scrobble:', err.message);
+  }
+}
+
+async function pollPlayback() {
+  if (isPolling) return;
+  isPolling = true;
+
+  try {
     if (Date.now() - lastSyncAtMs >= 60000) {
       await syncScrobblesWithLastFm();
     }
 
     const track = await getCurrentlyPlaying();
 
-    // Clear active now-playing state and evaluate the previous track when playback stops.
+    // Playback stopped or paused: finalize previous session if >= 50%, then clear Now Playing.
     if (!track.isPlaying || !track.localizedTitle) {
-      await finalizeTrackSessionOnSkipOrEnd('playback_ended');
+      if (activeSession) {
+        const endedSession = activeSession;
+        activeSession = null;
+        latestNowPlaying = { isPlaying: false };
+        await finalizeActiveSession(endedSession);
+      } else {
+        latestNowPlaying = { isPlaying: false };
+      }
+      isInitialBootPoll = false;
       return;
     }
 
     const { finalTitle, finalArtist, finalAlbum, finalAlbumArt } =
       await resolveNormalizedTrack(track);
 
-    const trackKey = `${finalArtist} - ${finalTitle} (${track.isrc || 'no-isrc'})`;
-    const isNewTrack = currentTrackKey !== null && trackKey !== currentTrackKey;
-    const isReplayed =
-      !isNewTrack &&
-      currentTrackKey === trackKey &&
-      hasScrobbledCurrent &&
-      (track.progressMs || 0) < 15000;
+    const trackKey = `${track.trackId || ''}::${finalArtist}::${finalTitle}`;
+    const durationSec = (track.durationMs || 0) / 1000;
+    const progressSec = (track.progressMs || 0) / 1000;
 
-    // Finalize the prior track before starting a new session when a skip occurs.
-    if (isNewTrack) {
-      await finalizeTrackSessionOnSkipOrEnd('track_skipped');
-    }
+    const isDifferentTrack = activeSession && activeSession.trackKey !== trackKey;
+    const isLoopReplayed =
+      activeSession &&
+      !isDifferentTrack &&
+      activeSession.maxProgressSec >= Math.min(activeSession.durationSec * 0.5, 240) &&
+      progressSec < 15;
 
-    const isFirstTickOfSession = currentTrackKey === null || isReplayed;
-
-    if (isFirstTickOfSession) {
-      currentTrackKey = trackKey;
-      startedAtSec = Math.floor((Date.now() - (track.progressMs || 0)) / 1000);
-      hasScrobbledCurrent = false;
-
-      await updateNowPlaying({
-        artist: finalArtist,
-        track: finalTitle,
-        album: finalAlbum,
-        durationSec: Math.floor((track.durationMs || 0) / 1000),
-      });
-
-      console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
+    // Track changed or restarted from the beginning: finalize the previous session first.
+    if (isDifferentTrack || isLoopReplayed) {
+      const finishedSession = activeSession;
+      activeSession = null;
+      await finalizeActiveSession(finishedSession);
     }
 
     latestNowPlaying = {
@@ -469,33 +439,49 @@ async function pollPlayback() {
       durationMs: track.durationMs,
     };
 
-    previousTrackSnapshot = {
-      trackKey,
-      trackId: track.trackId,
-      originalTitle: track.localizedTitle,
-      normalizedTitle: finalTitle,
-      originalArtist: track.localizedArtist,
-      artist: finalArtist,
-      album: finalAlbum,
-      albumArt: finalAlbumArt,
-      durationMs: track.durationMs || 0,
-      progressMs: Math.max(
-        previousTrackSnapshot?.trackKey === trackKey ? previousTrackSnapshot.progressMs || 0 : 0,
-        track.progressMs || 0
-      ),
-      startedAtSec,
-    };
+    if (!activeSession) {
+      activeSession = {
+        trackKey,
+        trackId: track.trackId || null,
+        originalTitle: track.localizedTitle,
+        originalArtist: track.localizedArtist,
+        finalTitle,
+        finalArtist,
+        finalAlbum,
+        finalAlbumArt,
+        durationSec,
+        maxProgressSec: progressSec,
+        startedAtSec: Math.floor((Date.now() - (track.progressMs || 0)) / 1000),
+        finalized: false,
+      };
 
-    const durationSec = (track.durationMs || 0) / 1000;
-    const progressSec = (track.progressMs || 0) / 1000;
-
-    if (!hasScrobbledCurrent && hasReachedFiftyPercentThreshold(durationSec, progressSec)) {
-      await commitScrobbleOnce(previousTrackSnapshot, 'threshold_50pct');
+      // Avoid re-sending Now Playing on the very first poll if the track was already scrobbled before restart.
+      if (!(isInitialBootPoll && isDuplicateOfLatestScrobble(activeSession))) {
+        await updateNowPlaying({
+          artist: finalArtist,
+          track: finalTitle,
+          album: finalAlbum,
+          durationSec: Math.floor(durationSec),
+        });
+        console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
+      }
+    } else {
+      // Keep metadata and peak playback progress updated while the song is playing.
+      activeSession.finalTitle = finalTitle;
+      activeSession.finalArtist = finalArtist;
+      activeSession.finalAlbum = finalAlbum;
+      activeSession.finalAlbumArt = finalAlbumArt;
+      if (durationSec > 0) activeSession.durationSec = durationSec;
+      if (progressSec > activeSession.maxProgressSec) {
+        activeSession.maxProgressSec = progressSec;
+      }
     }
+
+    isInitialBootPoll = false;
   } catch (error) {
     console.error('[ERROR] Poller cycle failed:', error.message);
   } finally {
-    isPollingTickRunning = false;
+    isPolling = false;
   }
 }
 
@@ -519,7 +505,7 @@ export async function startScrobblePoller(intervalMs = 10000) {
     }
   }
 
-  pollPlayback();
+  await pollPlayback();
   return setInterval(pollPlayback, intervalMs);
 }
 
