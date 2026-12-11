@@ -120,8 +120,18 @@ function renderTrackRow({
   const srcTitle = originalTitle || title;
   const srcArtist = originalArtist || artist;
   const albumHtml = album
-    ? ` <span style="color: var(--text-muted);">· ${escapeHtml(album)}</span>`
+    ? ' <span style="color: var(--text-muted);">· ' + escapeHtml(album) + '</span>'
     : '';
+  const purgedTagHtml = wasNormalized
+    ? '<span class="purged-tag text-truncate" title="Original: ' +
+      escapeHtml(badgeSource) +
+      '">✦ ' +
+      escapeHtml(badgeSource) +
+      '</span>'
+    : '';
+  const metaHtml = isNowPlaying
+    ? '<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>'
+    : '<span class="time-label">' + timeLabel + '</span>';
 
   return `
     <div class="track-row ${isNowPlaying ? 'is-now-playing' : ''}">
@@ -136,7 +146,7 @@ function renderTrackRow({
             class="track-title track-link text-truncate"
             title="Open track on Last.fm"
           >${escapeHtml(title)}</a>
-          ${wasNormalized ? `<span class="purged-tag text-truncate" title="Original: ${escapeHtml(badgeSource)}">✦ ${escapeHtml(badgeSource)}</span>` : ''}
+          ${purgedTagHtml}
         </div>
         <div class="track-artist text-truncate">
           <a
@@ -162,11 +172,7 @@ function renderTrackRow({
         >Override</button>
 
         <div class="scrobble-meta">
-          ${
-            isNowPlaying
-              ? `<span class="now-playing-text"><span class="eq-bars"><span></span><span></span><span></span><span></span></span>Scrobbling now</span>`
-              : `<span class="time-label">${timeLabel}</span>`
-          }
+          ${metaHtml}
         </div>
       </div>
     </div>
@@ -250,8 +256,9 @@ function renderPlaylistsSidebar() {
   }
 
   listEl.innerHTML = playlistsData
-    .map(
-      (pl) => `
+    .map((pl) => {
+      const ownerHtml = pl.owner ? ' · ' + escapeHtml(pl.owner) : '';
+      return `
       <button
         type="button"
         class="playlist-item ${pl.id === selectedPlaylistId ? 'active' : ''}"
@@ -260,11 +267,11 @@ function renderPlaylistsSidebar() {
         <img src="${pl.image || ''}" class="playlist-cover ${pl.image ? '' : 'opacity-25'}" alt="" />
         <div class="overflow-hidden flex-grow-1">
           <div class="playlist-name text-truncate">${escapeHtml(pl.name)}</div>
-          <div class="playlist-sub text-truncate">${pl.trackCount} tracks${pl.owner ? ` · \${escapeHtml(pl.owner)}` : ''}</div>
+          <div class="playlist-sub text-truncate">${pl.trackCount} tracks${ownerHtml}</div>
         </div>
       </button>
-    `
-    )
+    `;
+    })
     .join('');
 }
 
@@ -357,15 +364,18 @@ function renderOverridesList() {
   }
 
   listEl.innerHTML = overridesData
-    .map(
-      (rule) => `
+    .map((rule) => {
+      const albumBadgeHtml = rule.targetAlbum
+        ? '<span class="purged-tag">Album: ' + escapeHtml(rule.targetAlbum) + '</span>'
+        : '';
+      return `
     <div class="track-row justify-content-between">
       <div class="overflow-hidden">
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <span class="small text-secondary">${escapeHtml(rule.matchArtist || '*')} - ${escapeHtml(rule.matchTitle || '*')}</span>
           <span style="color: var(--pink-accent);">→</span>
           <span class="fw-bold text-white">${escapeHtml(rule.targetArtist || '(keep)')} - ${escapeHtml(rule.targetTitle || '(keep)')}</span>
-          ${rule.targetAlbum ? `<span class="purged-tag">Album: \${escapeHtml(rule.targetAlbum)}</span>` : ''}
+          ${albumBadgeHtml}
         </div>
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
@@ -373,8 +383,8 @@ function renderOverridesList() {
         <button class="btn btn-sm btn-outline-danger py-0 px-2 js-delete-rule" data-id="${rule.id}" style="font-size: 0.75rem;">Delete</button>
       </div>
     </div>
-  `
-    )
+  `;
+    })
     .join('');
 }
 
