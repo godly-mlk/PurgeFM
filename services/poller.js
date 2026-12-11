@@ -15,6 +15,7 @@ let activeSession = null;
 let lastSyncAtMs = 0;
 let isPolling = false;
 let isInitialBootPoll = true;
+let lastCommittedScrobble = null;
 
 let latestNowPlaying = { isPlaying: false };
 const scrobbleHistory = [];
@@ -343,8 +344,26 @@ export async function syncScrobblesWithLastFm() {
   }
 }
 
-// Dynamic short guard window: blocks rapid skip/split duplicates without breaking <2m track streaks.
+function getGuardWindowSec(session) {
+  return Math.min(Math.max((session.durationSec || 60) * 0.5, 45), 120);
+}
+
+// Dynamic guard window: blocks rapid skip/split duplicates without breaking <2m track streaks.
 function isDuplicateOfLatestScrobble(session) {
+  const artistKey = (session.finalArtist || '').trim().toLowerCase();
+  const titleKey = (session.finalTitle || '').trim().toLowerCase();
+  const guardWindowSec = getGuardWindowSec(session);
+
+  if (lastCommittedScrobble) {
+    const sameCommittedTrack =
+      lastCommittedScrobble.artistKey === artistKey &&
+      lastCommittedScrobble.titleKey === titleKey;
+    const elapsedCommittedSec = (Date.now() - lastCommittedScrobble.committedAtMs) / 1000;
+    if (sameCommittedTrack && elapsedCommittedSec >= 0 && elapsedCommittedSec <= guardWindowSec) {
+      return true;
+    }
+  }
+
   const latest = scrobbleHistory[0];
   if (!latest) return false;
 
@@ -352,16 +371,13 @@ function isDuplicateOfLatestScrobble(session) {
   if (Number.isNaN(latestMs)) return false;
 
   const elapsedSinceLatestSec = Math.abs(Date.now() - latestMs) / 1000;
-  const guardWindowSec = Math.min(Math.max((session.durationSec || 60) * 0.5, 30), 60);
   if (elapsedSinceLatestSec > guardWindowSec) return false;
 
   const sameTrackId =
     session.trackId && latest.trackId && session.trackId === latest.trackId;
   const sameNormalizedMeta =
-    (latest.artist || '').trim().toLowerCase() ===
-      (session.finalArtist || '').trim().toLowerCase() &&
-    (latest.normalizedTitle || '').trim().toLowerCase() ===
-      (session.finalTitle || '').trim().toLowerCase();
+    (latest.artist || '').trim().toLowerCase() === artistKey &&
+    (latest.normalizedTitle || '').trim().toLowerCase() === titleKey;
 
   return Boolean(sameTrackId || sameNormalizedMeta);
 }
@@ -388,7 +404,7 @@ async function finalizeActiveSession(session) {
     }
 
     if (isDuplicateOfLatestScrobble(session)) {
-      const guardWindowSec = Math.min(Math.max((session.durationSec || 60) * 0.5, 30), 60);
+      const guardWindowSec = getGuardWindowSec(session);
       console.log(
         `[DUPLICATE GUARD] Ignored duplicate scrobble within ${Math.round(guardWindowSec)}s: ${session.finalArtist} - ${session.finalTitle}`
       );
@@ -403,6 +419,12 @@ async function finalizeActiveSession(session) {
       timestampSec: session.startedAtSec,
       durationSec: Math.floor(session.durationSec),
     });
+
+    lastCommittedScrobble = {
+      artistKey: (session.finalArtist || '').trim().toLowerCase(),
+      titleKey: (session.finalTitle || '').trim().toLowerCase(),
+      committedAtMs: Date.now(),
+    };
 
     const historyEntry = {
       trackId: session.trackId,
