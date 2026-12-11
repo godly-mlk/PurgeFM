@@ -29,19 +29,16 @@ export function getDashboardState() {
 
 export async function resolveNormalizedTrack(track) {
   const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
-  if (matchedRule) {
-    return {
-      finalTitle: matchedRule.targetTitle || track.localizedTitle,
-      finalArtist: matchedRule.targetArtist || track.localizedArtist,
-      mbMetadata: null,
-      overridden: true,
-    };
-  }
-  const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle);
-  const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist);
+
+  const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle || '');
+  const hasKoreanArtist = /[가-힣]/.test(track.localizedArtist || '');
+  const hasKoreanAlbum = /[가-힣]/.test(track.album || '');
+
+  const needMbForTitleOrArtist = !matchedRule && (hasKoreanTitle || hasKoreanArtist);
+  const needMbForAlbum = !matchedRule?.targetAlbum && hasKoreanAlbum;
 
   let mbMetadata = null;
-  if (hasKoreanTitle || hasKoreanArtist) {
+  if (needMbForTitleOrArtist || needMbForAlbum) {
     try {
       mbMetadata = await lookupMetadataByIsrc(track.isrc);
     } catch (mbErr) {
@@ -49,13 +46,17 @@ export async function resolveNormalizedTrack(track) {
     }
   }
 
-  const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
+  // 1) 제목 & 아티스트 결정
   let finalTitle = track.localizedTitle;
-  const finalArtist = hasKoreanArtist
+  let finalArtist = hasKoreanArtist
     ? mbMetadata?.artist || track.localizedArtist
     : track.localizedArtist;
 
-  if (hasKoreanTitle) {
+  if (matchedRule) {
+    finalTitle = matchedRule.targetTitle || finalTitle;
+    finalArtist = matchedRule.targetArtist || finalArtist;
+  } else if (hasKoreanTitle) {
+    const extractedEnglish = extractEnglishFromBilingual(track.localizedTitle);
     if (!/[가-힣]/.test(extractedEnglish) && extractedEnglish !== track.localizedTitle) {
       finalTitle = extractedEnglish;
     } else {
@@ -78,7 +79,27 @@ export async function resolveNormalizedTrack(track) {
     finalTitle = formatToHyphenStyle(finalTitle);
   }
 
-  return { finalTitle, finalArtist, mbMetadata };
+  // 2) 앨범명 결정 (오버라이드 targetAlbum -> 병기 영문 추출 -> MusicBrainz 앨범명)
+  let finalAlbum = track.album || '';
+  if (matchedRule?.targetAlbum) {
+    finalAlbum = matchedRule.targetAlbum;
+  } else if (hasKoreanAlbum) {
+    const extractedAlbum = extractEnglishFromBilingual(finalAlbum);
+    if (!/[가-힣]/.test(extractedAlbum) && extractedAlbum !== finalAlbum) {
+      finalAlbum = extractedAlbum;
+    } else if (mbMetadata?.album && !/[가-힣]/.test(mbMetadata.album)) {
+      finalAlbum = mbMetadata.album;
+    }
+    finalAlbum = formatToHyphenStyle(finalAlbum);
+  }
+
+  return {
+    finalTitle,
+    finalArtist,
+    finalAlbum,
+    mbMetadata,
+    overridden: Boolean(matchedRule),
+  };
 }
 
 async function saveScrobbleToDb(entry) {
@@ -142,16 +163,18 @@ async function pollPlayback() {
       return;
     }
 
-    const { finalTitle, finalArtist } = await resolveNormalizedTrack(track);
+    const { finalTitle, finalArtist, finalAlbum } = await resolveNormalizedTrack(track);
 
     latestNowPlaying = {
       isPlaying: true,
       albumArt: track.albumArt,
       originalTitle: track.localizedTitle,
       originalArtist: track.localizedArtist,
+      originalAlbum: track.album || '',
       normalizedTitle: finalTitle,
       normalizedArtist: finalArtist,
-      album: track.album,
+      normalizedAlbum: finalAlbum,
+      album: finalAlbum,
       progressMs: track.progressMs,
       durationMs: track.durationMs,
     };
@@ -168,11 +191,11 @@ async function pollPlayback() {
       await updateNowPlaying({
         artist: finalArtist,
         track: finalTitle,
-        album: track.album,
+        album: finalAlbum,
         durationSec: Math.floor(track.durationMs / 1000),
       });
 
-      console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle}`);
+      console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
     }
 
     const durationSec = track.durationMs / 1000;
@@ -183,7 +206,7 @@ async function pollPlayback() {
       await scrobbleTrack({
         artist: finalArtist,
         track: finalTitle,
-        album: track.album,
+        album: finalAlbum,
         timestampSec: startedAtSec,
         durationSec: Math.floor(durationSec),
       });
@@ -196,7 +219,7 @@ async function pollPlayback() {
         normalizedTitle: finalTitle,
         originalArtist: track.localizedArtist,
         artist: finalArtist,
-        album: track.album,
+        album: finalAlbum,
         albumArt: track.albumArt,
         scrobbledAt: new Date().toISOString(),
       };
@@ -208,7 +231,7 @@ async function pollPlayback() {
 
       await saveScrobbleToDb(historyEntry);
 
-      console.log(`[SCROBBLED] ${finalArtist} - ${finalTitle}`);
+      console.log(`[SCROBBLED] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
     }
   } catch (error) {
     console.error('[ERROR] Poller cycle failed:', error.message);

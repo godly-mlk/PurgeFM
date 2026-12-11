@@ -6,7 +6,7 @@
 - [Phase 1: Core Bugfix & Custom Overrides]
 - - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
 -            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
-- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track overrides.
+- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track/album overrides.
  *
 - [Phase 2: Persistent Database (PostgreSQL / Neon)]
 - - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
@@ -69,19 +69,17 @@ app.use(express.json());
 
 function previewNormalizePlaylistTrack(track) {
   const override = findMatchingOverride(track.localizedTitle, track.localizedArtist);
-  if (override) {
-    return {
-      title: override.targetTitle || track.localizedTitle,
-      artist: override.targetArtist || track.localizedArtist,
-    };
-  }
 
   const extractedTitle = extractEnglishFromBilingual(track.localizedTitle) || track.localizedTitle;
   const extractedArtist = extractEnglishFromBilingual(track.localizedArtist) || track.localizedArtist;
+  const extractedAlbum = track.album
+    ? extractEnglishFromBilingual(track.album) || track.album
+    : '';
 
   return {
-    title: formatToHyphenStyle(extractedTitle),
-    artist: extractedArtist,
+    title: override?.targetTitle || formatToHyphenStyle(extractedTitle),
+    artist: override?.targetArtist || extractedArtist,
+    album: override?.targetAlbum || (extractedAlbum ? formatToHyphenStyle(extractedAlbum) : ''),
   };
 }
 
@@ -95,11 +93,19 @@ app.get('/api/overrides', (req, res) => {
 
 app.post('/api/overrides', async (req, res) => {
   try {
-    const { matchTitle, matchArtist, targetTitle, targetArtist } = req.body;
-    if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist)) {
-      return res.status(400).json({ error: 'Match criteria and target title or artist are required.' });
+    const { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum } = req.body;
+    if ((!matchTitle && !matchArtist) || (!targetTitle && !targetArtist && !targetAlbum)) {
+      return res
+        .status(400)
+        .json({ error: 'Match criteria and at least one target field (title, artist, or album) are required.' });
     }
-    const created = await createOverride({ matchTitle, matchArtist, targetTitle, targetArtist });
+    const created = await createOverride({
+      matchTitle,
+      matchArtist,
+      targetTitle,
+      targetArtist,
+      targetAlbum,
+    });
     res.status(201).json(created);
   } catch (err) {
     console.error('[ERROR] Failed to create override:', err.message);
@@ -155,6 +161,7 @@ app.get('/api/playlists/:id/tracks', async (req, res) => {
         ...t,
         normalizedTitle: normalized.title,
         normalizedArtist: normalized.artist,
+        normalizedAlbum: normalized.album,
       };
     });
 
@@ -195,11 +202,13 @@ app.get('/now-playing', async (req, res) => {
       return res.json(spotifyTrack);
     }
 
-    const { finalTitle, finalArtist, mbMetadata } = await resolveNormalizedTrack(spotifyTrack);
+    const { finalTitle, finalArtist, finalAlbum, mbMetadata } =
+      await resolveNormalizedTrack(spotifyTrack);
     res.json({
       ...spotifyTrack,
       finalTitle,
       finalArtist,
+      finalAlbum,
       musicbrainz: mbMetadata,
     });
   } catch (error) {
@@ -239,18 +248,18 @@ app.get('/scrobble-test', async (req, res) => {
       return res.json({ message: 'No track currently playing.' });
     }
 
-    const { finalTitle, finalArtist } = await resolveNormalizedTrack(spotifyTrack);
+    const { finalTitle, finalArtist, finalAlbum } = await resolveNormalizedTrack(spotifyTrack);
     const scrobbleResult = await scrobbleTrack({
       artist: finalArtist,
       track: finalTitle,
-      album: spotifyTrack.album,
+      album: finalAlbum,
       timestampSec: Math.floor((Date.now() - spotifyTrack.progressMs) / 1000),
       durationSec: Math.floor(spotifyTrack.durationMs / 1000),
     });
 
     res.json({
       message: 'Scrobble sent.',
-      scrobbled: { artist: finalArtist, track: finalTitle, album: spotifyTrack.album },
+      scrobbled: { artist: finalArtist, track: finalTitle, album: finalAlbum },
       lastfmResponse: scrobbleResult,
     });
   } catch (error) {

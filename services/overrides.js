@@ -196,3 +196,16 @@ export function findMatchingOverride(originalTitle, originalArtist) {
     }) || null
   );
 }
+
+function mapRowToRule(row) {
+  return {
+    id: row.id,
+    matchTitle: row.match_title || '',
+    matchArtist: row.match_artist || '',
+    targetTitle: row.target_title || '',
+    targetArtist: row.target_artist || '',
+    targetAlbum: row.target_album || '',
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+  };
+}
