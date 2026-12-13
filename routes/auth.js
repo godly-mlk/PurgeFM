@@ -36,14 +36,23 @@ function verifyToken(token, secret) {
   return payload;
 }
 
+function setSessionCookie(res, userId, sessionSecret) {
+  res.cookie(COOKIE_NAME, signToken(String(userId), sessionSecret), {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+  });
+}
+
 export function attachAuthUser(usersService, sessionSecret = process.env.SESSION_SECRET || 'dev-secret') {
   return async (req, _res, next) => {
     try {
       req.user = null;
       const cookies = parseCookies(req.headers.cookie || '');
       const userId = verifyToken(cookies[COOKIE_NAME], sessionSecret);
-      if (userId && typeof usersService?.getById === 'function') {
-        req.user = (await usersService.getById(userId)) || null;
+      if (userId && typeof usersService?.getUserById === 'function') {
+        req.user = (await usersService.getUserById(userId)) || null;
       }
       next();
     } catch (err) {
@@ -73,18 +82,27 @@ export function createAuthRouter({
     return res.json({ user: req.user });
   });
 
+  router.post('/signup', async (req, res) => {
+    try {
+      const { username, displayName, password } = req.body || {};
+      const result = await usersService.createUser({ username, displayName, password });
+      const user = result.user;
+      setSessionCookie(res, user.id, sessionSecret);
+      return res.status(201).json({ user, notices: result.notices || [] });
+    } catch (err) {
+      const status = err.statusCode || 400;
+      return res.status(status).json({ error: err.message });
+    }
+  });
+
   router.post('/login', async (req, res) => {
     try {
       const { username, password } = req.body || {};
-      const user = await usersService.authenticate(username, password);
+      const user = await usersService.verifyCredentials({ username, password });
       if (!user) {
         return res.status(401).json({ error: 'Invalid credentials' });
       }
-      res.cookie(COOKIE_NAME, signToken(String(user.id), sessionSecret), {
-        httpOnly: true,
-        sameSite: 'lax',
-        path: '/',
-      });
+      setSessionCookie(res, user.id, sessionSecret);
       return res.json({ user });
     } catch (err) {
       return res.status(400).json({ error: err.message });
@@ -110,7 +128,7 @@ export function createAuthRouter({
 
   router.put('/credentials', requireAuth, async (req, res) => {
     try {
-      await credentialsService.upsertByUserId(req.user.id, req.body || {});
+      await credentialsService.upsertByokConfig(req.user.id, req.body || {});
       return res.json({ ok: true });
     } catch (err) {
       return res.status(400).json({ error: err.message });
