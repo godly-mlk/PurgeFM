@@ -54,9 +54,14 @@
           <span class="mono-tag">API</span> Keys
         </button>
 
-        <a href="/login.html" class="btn btn-sm btn-pink px-3" id="btn-login-link">
-          Log In
-        </a>
+        <div id="guest-auth-links" class="d-inline-flex align-items-center gap-2">
+          <a href="/login.html" class="btn btn-sm btn-deck-ghost px-3" id="btn-login-link">
+            Log In
+          </a>
+          <a href="/signup.html" class="btn btn-sm btn-pink px-3" id="btn-signup-link">
+            Sign Up
+          </a>
+        </div>
 
         <div id="user-account-badge" class="d-none align-items-center gap-2">
           <span id="nav-user-display" class="small fw-semibold text-white"></span>
@@ -344,6 +349,9 @@
             </div>
             <div id="byok-connection-status" class="small mt-2" style="color: var(--text-muted);">
               Sign in first to load and connect your personal credentials.
+            </div>
+            <div class="small mt-2 pt-2" style="border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 0.74rem;">
+              Tip: Disable native Spotify scrobbling in your Last.fm settings so tracks aren't scrobbled twice.
             </div>
           </div>
         </div>

@@ -63,6 +63,7 @@ body {
   font-size: 1.25rem;
   letter-spacing: -0.04em;
   color: var(--text-primary) !important;
+  text-decoration: none;
 }
 
 .navbar-brand span {
@@ -89,6 +90,7 @@ body {
   border-radius: 5px;
   border: 1px solid transparent;
   text-decoration: none;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 
@@ -134,7 +136,7 @@ body {
 
 .btn-deck-ghost:hover {
   background-color: var(--bg-row-hover);
-  border-color: var(--border-bright);
+  border-color: rgba(255, 46, 136, 0.45);
   color: var(--text-primary);
 }
 
@@ -606,14 +608,24 @@ body {
   background-color: #ff5ca3;
   border-color: #ff5ca3;
   color: #07080c;
-  box-shadow: 0 0 20px rgba(255, 46, 136, 0.48);
+  box-shadow: 0 0 22px rgba(255, 46, 136, 0.5);
+}
+
+.btn-pink:active {
+  transform: translateY(1px);
+}
+
+.btn-pink:disabled {
+  opacity: 0.55;
+  box-shadow: none;
 }
 
 /* Modals & Inputs */
 .modal-content {
   background-color: var(--bg-card-elevated);
   border: 1px solid var(--border-bright);
-  border-radius: 10px;
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .form-control,
@@ -621,8 +633,15 @@ body {
   background-color: var(--bg-body);
   border-color: var(--border-color);
   color: var(--text-primary);
-  border-radius: 5px;
-  font-size: 0.8rem;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-control::placeholder,
+.deck-search-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
 }
 
 .form-control:focus,
@@ -707,6 +726,111 @@ body {
   color: var(--text-muted);
 }
 
+/* Auth Screens (Login & Signup) */
+.auth-shell {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
+  overflow: hidden;
+}
+
+.auth-glow {
+  position: absolute;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 46, 136, 0.16) 0%, rgba(255, 46, 136, 0) 68%);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -54%);
+  pointer-events: none;
+}
+
+.auth-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 420px;
+  background: linear-gradient(160deg, var(--bg-card-elevated) 0%, var(--bg-card) 100%);
+  border: 1px solid var(--border-bright);
+  border-radius: 14px;
+  padding: 2.1rem 1.9rem;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.auth-kicker {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--pink-soft);
+  border: 1px solid rgba(255, 46, 136, 0.35);
+  color: var(--pink-accent);
+}
+
+.auth-input {
+  padding: 0.56rem 0.82rem !important;
+  font-size: 0.86rem !important;
+}
+
+.pw-toggle-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.pw-toggle-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-color);
+  background-color: var(--bg-card);
+}
+
+.byok-hint-box {
+  background-color: var(--bg-body);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--cyan-accent);
+  border-radius: 6px;
+  padding: 0.72rem 0.85rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.auth-divider {
+  height: 1px;
+  background-color: var(--border-color);
+  margin: 1.4rem 0 1.15rem;
+}
+
+.auth-switch-link {
+  color: var(--pink-accent);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.auth-switch-link:hover {
+  color: #ff6aa8;
+  text-decoration: underline;
+}
+
 /* Responsive */
 @media (max-width: 991.98px) {
   .telemetry-grid {
@@ -728,6 +852,12 @@ body {
   }
 }
 
+@media (max-width: 767.98px) {
+  .top-navbar .main-container {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 575.98px) {
   .hero-deck-inner {
     flex-direction: column;
@@ -736,5 +866,9 @@ body {
 
   .hero-actions {
     align-items: flex-start !important;
+  }
+
+  .auth-card {
+    padding: 1.75rem 1.35rem;
   }
 }
