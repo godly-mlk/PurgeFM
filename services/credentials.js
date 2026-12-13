@@ -21,6 +21,16 @@ export function createCredentialsService(db) {
     return rows[0] || null;
   }
 
+  async function getConnectedUserIds() {
+    const { rows } = await db.query(
+      `SELECT user_id
+       FROM credentials
+       WHERE spotify_refresh_token IS NOT NULL
+         AND spotify_refresh_token <> ''`
+    );
+    return rows.map((r) => r.user_id);
+  }
+
   async function upsertByokConfig(userId, config = {}) {
     const spotifyClientId =
       typeof config.spotifyClientId === 'string'
@@ -125,6 +135,7 @@ export function createCredentialsService(db) {
 
   return {
     getByUserId,
+    getConnectedUserIds,
     upsertByokConfig,
     upsertByUserId: upsertByokConfig,
     saveSpotifyTokens,

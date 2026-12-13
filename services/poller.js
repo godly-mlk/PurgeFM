@@ -23,6 +23,7 @@ function createUserState(userId) {
     lastSyncAtMs: 0,
     isPolling: false,
     isInitialBootPoll: true,
+    historyLoaded: false,
     lastCommittedScrobble: null,
     latestNowPlaying: { isPlaying: false },
     scrobbleHistory: [],
@@ -642,14 +643,10 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
   }
 }
 
-export async function startScrobblePoller(
-  intervalMs = 10000,
-  { userId = DEFAULT_USER_ID, credentialsService = null } = {}
-) {
+async function bootstrapUserHistory(userId, credentialsService) {
   const state = getUserState(userId);
-  console.log(
-    `[INFO] PurgeFM Auto-Scrobbler started for user=${userId} (${intervalMs / 1000}s interval)`
-  );
+  if (state.historyLoaded) return;
+  state.historyLoaded = true;
 
   const creds = await resolveUserCredentials(userId, credentialsService);
   const dbHistory = await loadScrobblesFromDb(userId);
@@ -672,9 +669,49 @@ export async function startScrobblePoller(
       console.warn(`[WARN] Failed to load initial Last.fm history (user=${userId}):`, err.message);
     }
   }
+}
 
-  await pollUserPlayback(userId, credentialsService);
-  return setInterval(() => pollUserPlayback(userId, credentialsService), intervalMs);
+export async function startScrobblePoller(
+  intervalMs = 10000,
+  { userId = null, credentialsService = null } = {}
+) {
+  const runCycle = async () => {
+    // Explicit single-user mode
+    if (userId) {
+      await bootstrapUserHistory(userId, credentialsService);
+      await pollUserPlayback(userId, credentialsService);
+      return;
+    }
+
+    // Multi-user DB mode: iterate all users with connected Spotify tokens
+    let targetUserIds = [];
+    if (isDbEnabled() && typeof credentialsService?.getConnectedUserIds === 'function') {
+      try {
+        targetUserIds = await credentialsService.getConnectedUserIds();
+      } catch (err) {
+        console.error('[ERROR] Failed to fetch connected user IDs:', err.message);
+      }
+    }
+
+    // Fallback to legacy single-user env mode when no DB users exist and env token is set
+    if (targetUserIds.length === 0 && process.env.SPOTIFY_REFRESH_TOKEN) {
+      targetUserIds = [DEFAULT_USER_ID];
+    }
+
+    await Promise.allSettled(
+      targetUserIds.map(async (uid) => {
+        await bootstrapUserHistory(uid, credentialsService);
+        await pollUserPlayback(uid, credentialsService);
+      })
+    );
+  };
+
+  console.log(
+    `[INFO] PurgeFM Auto-Scrobbler started (${intervalMs / 1000}s interval, multi-user=${!userId})`
+  );
+
+  await runCycle();
+  return setInterval(runCycle, intervalMs);
 }
 
 export async function deleteScrobbleByIndex(index, userId = DEFAULT_USER_ID) {

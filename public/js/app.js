@@ -18,6 +18,7 @@ let currentUser = null;
 
 function renderAuthControls(user) {
   currentUser = user || null;
+  store.currentUser = currentUser;
   const loginLink = document.getElementById('btn-login-link');
   const badgeEl = document.getElementById('user-account-badge');
   const nameEl = document.getElementById('nav-user-display');
@@ -28,7 +29,7 @@ function renderAuthControls(user) {
     loginLink.classList.add('d-none');
     badgeEl.classList.remove('d-none');
     badgeEl.classList.add('d-flex');
-    nameEl.textContent = currentUser.displayName || currentUser.username || 'User';
+    nameEl.textContent = currentUser.display_name || currentUser.displayName || currentUser.username || 'User';
   } else {
     loginLink.classList.remove('d-none');
     badgeEl.classList.add('d-none');
@@ -74,8 +75,8 @@ function updateByokConnectionStatus(creds) {
     return;
   }
 
-  const spotifyLabel = creds?.hasSpotifyTokens ? 'Spotify: Connected' : 'Spotify: Not connected';
-  const lastfmLabel = creds?.hasLastfmSession
+  const spotifyLabel = creds?.spotifyConnected ? 'Spotify: Connected' : 'Spotify: Not connected';
+  const lastfmLabel = creds?.lastfmConnected
     ? `Last.fm: Connected (${creds.lastfmUsername || 'linked'})`
     : 'Last.fm: Not connected';
   statusEl.textContent = `${spotifyLabel} · ${lastfmLabel}`;
@@ -413,7 +414,20 @@ function initApp() {
     }
   });
 
-  fetchCurrentUser();
+  const urlParams = new URLSearchParams(window.location.search);
+  const oauthProvider = urlParams.get('oauth');
+
+  fetchCurrentUser().then(() => {
+    if (oauthProvider) {
+      window.history.replaceState({}, '', '/');
+      if (store.byokModalInstance) {
+        store.byokModalInstance.show();
+      }
+      fetchPlaylists();
+      updateFeed();
+    }
+  });
+
   fetchOverrides();
   fetchPlaylists();
   updateFeed();

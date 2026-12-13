@@ -117,6 +117,9 @@ export function createAuthRouter({
   router.get('/credentials', requireAuth, async (req, res) => {
     const creds = (await credentialsService?.getByUserId(req.user.id)) || {};
     return res.json({
+      spotifyClientId: creds.spotifyClientId || creds.spotify_client_id || '',
+      lastfmApiKey: creds.lastfmApiKey || creds.lastfm_api_key || '',
+      lastfmUsername: creds.lastfmUsername || creds.lastfm_username || null,
       hasSpotifyClientId: Boolean(creds.spotifyClientId || creds.spotify_client_id),
       hasSpotifyClientSecret: Boolean(creds.spotifyClientSecret || creds.spotify_client_secret),
       hasLastfmApiKey: Boolean(creds.lastfmApiKey || creds.lastfm_api_key),
