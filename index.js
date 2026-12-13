@@ -28,24 +28,33 @@
 
 import express from 'express';
 import dotenv from 'dotenv';
-import { initDatabase, closeDatabase } from './db/index.js';
+import { db, initDatabase, closeDatabase } from './db/index.js';
 import { initOverridesStore } from './services/overrides.js';
 import { startScrobblePoller } from './services/poller.js';
-import authRoutes from './routes/auth.js';
-import dashboardRoutes from './routes/dashboard.js';
-import libraryRoutes from './routes/library.js';
+import { createUsersService } from './services/users.js';
+import { createCredentialsService } from './services/credentials.js';
+import { attachAuthUser, requireAuth, createAuthRouter } from './routes/auth.js';
+import { createOAuthRouter } from './routes/oauth.js';
+import { createDashboardRouter } from './routes/dashboard.js';
+import { createLibraryRouter } from './routes/library.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+const usersService = createUsersService(db);
+const credentialsService = createCredentialsService(db);
+
 app.use(express.static('public'));
 app.use(express.json());
+// Populate req.user early so downstream auth checks and BYOK routes share one user context.
+app.use(attachAuthUser(usersService));
 
-app.use(authRoutes);
-app.use(dashboardRoutes);
-app.use(libraryRoutes);
+app.use('/api/auth', createAuthRouter(usersService, credentialsService));
+app.use('/oauth', createOAuthRouter({ credentialsService, requireAuth }));
+app.use(createDashboardRouter({ credentialsService }));
+app.use(createLibraryRouter({ credentialsService }));
 
 async function bootstrap() {
   const dbConnected = await initDatabase();
@@ -53,7 +62,8 @@ async function bootstrap() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[INFO] PurgeFM listening on port ${PORT}`);
-    startScrobblePoller(10000);
+    // Pass credentialsService so each user's poll cycle resolves its own BYOK keys and tokens.
+    startScrobblePoller(10000, { credentialsService });
   });
 
   const shutdown = (signal) => {

@@ -14,6 +14,157 @@ import {
   renderOverridesList,
 } from './views.js';
 
+let currentUser = null;
+
+function renderAuthControls(user) {
+  currentUser = user || null;
+  const loginLink = document.getElementById('btn-login-link');
+  const badgeEl = document.getElementById('user-account-badge');
+  const nameEl = document.getElementById('nav-user-display');
+
+  if (!loginLink || !badgeEl || !nameEl) return;
+
+  if (currentUser) {
+    loginLink.classList.add('d-none');
+    badgeEl.classList.remove('d-none');
+    badgeEl.classList.add('d-flex');
+    nameEl.textContent = currentUser.displayName || currentUser.username || 'User';
+  } else {
+    loginLink.classList.remove('d-none');
+    badgeEl.classList.add('d-none');
+    badgeEl.classList.remove('d-flex');
+    nameEl.textContent = '';
+  }
+}
+
+async function fetchCurrentUser() {
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    if (!res.ok) {
+      renderAuthControls(null);
+      return null;
+    }
+    const data = await res.json();
+    renderAuthControls(data.user || null);
+    return data.user || null;
+  } catch {
+    renderAuthControls(null);
+    return null;
+  }
+}
+
+function setByokFeedback(message, isError = false) {
+  const alertEl = document.getElementById('byok-feedback');
+  if (!alertEl) return;
+  if (!message) {
+    alertEl.classList.add('d-none');
+    alertEl.textContent = '';
+    return;
+  }
+  alertEl.className = `alert py-2 px-3 small ${isError ? 'alert-danger' : 'alert-success'}`;
+  alertEl.textContent = message;
+}
+
+function updateByokConnectionStatus(creds) {
+  const statusEl = document.getElementById('byok-connection-status');
+  if (!statusEl) return;
+
+  if (!currentUser) {
+    statusEl.textContent = 'Sign in first to save and connect your personal credentials.';
+    return;
+  }
+
+  const spotifyLabel = creds?.hasSpotifyTokens ? 'Spotify: Connected' : 'Spotify: Not connected';
+  const lastfmLabel = creds?.hasLastfmSession
+    ? `Last.fm: Connected (${creds.lastfmUsername || 'linked'})`
+    : 'Last.fm: Not connected';
+  statusEl.textContent = `${spotifyLabel} · ${lastfmLabel}`;
+}
+
+async function loadByokModalState() {
+  setByokFeedback('');
+  const clientIdEl = document.getElementById('byok-spotify-client-id');
+  const clientSecretEl = document.getElementById('byok-spotify-client-secret');
+  const lfmKeyEl = document.getElementById('byok-lastfm-api-key');
+  const lfmSecretEl = document.getElementById('byok-lastfm-shared-secret');
+
+  if (clientSecretEl) clientSecretEl.value = '';
+  if (lfmSecretEl) lfmSecretEl.value = '';
+
+  if (!currentUser) {
+    updateByokConnectionStatus(null);
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/auth/credentials', { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Failed to load credentials.');
+    const creds = await res.json();
+
+    if (clientIdEl) clientIdEl.value = creds.spotifyClientId || '';
+    if (lfmKeyEl) lfmKeyEl.value = creds.lastfmApiKey || '';
+    if (clientSecretEl) {
+      clientSecretEl.placeholder = creds.hasSpotifyClientSecret
+        ? 'Saved (leave blank to keep)'
+        : 'Spotify Developer Client Secret';
+    }
+    if (lfmSecretEl) {
+      lfmSecretEl.placeholder = creds.hasLastfmSharedSecret
+        ? 'Saved (leave blank to keep)'
+        : 'Last.fm Shared Secret';
+    }
+    updateByokConnectionStatus(creds);
+  } catch (err) {
+    setByokFeedback(err.message || 'Could not load saved keys.', true);
+  }
+}
+
+async function saveByokCredentials() {
+  if (!currentUser) {
+    window.location.href = '/login.html';
+    return;
+  }
+
+  const saveBtn = document.getElementById('btn-save-byok');
+  const spotifyClientId = document.getElementById('byok-spotify-client-id')?.value.trim() || '';
+  const spotifyClientSecret =
+    document.getElementById('byok-spotify-client-secret')?.value.trim() || '';
+  const lastfmApiKey = document.getElementById('byok-lastfm-api-key')?.value.trim() || '';
+  const lastfmSharedSecret =
+    document.getElementById('byok-lastfm-shared-secret')?.value.trim() || '';
+
+  const payload = {
+    spotifyClientId,
+    lastfmApiKey,
+    // Omit secret fields when left blank so existing encrypted secrets remain untouched.
+    ...(spotifyClientSecret ? { spotifyClientSecret } : {}),
+    ...(lastfmSharedSecret ? { lastfmSharedSecret } : {}),
+  };
+
+  if (saveBtn) saveBtn.disabled = true;
+  setByokFeedback('');
+
+  try {
+    const res = await fetch('/api/auth/credentials', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to save credentials.');
+    }
+
+    setByokFeedback('Personal API keys saved.');
+    await loadByokModalState();
+  } catch (err) {
+    setByokFeedback(err.message || 'Failed to save credentials.', true);
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
 async function selectPlaylist(playlistId, offset = 0) {
   store.selectedPlaylistId = playlistId;
   store.playlistPageOffset = offset;
@@ -104,7 +255,7 @@ async function fetchPlaylists() {
     document.getElementById('playlists-total').textContent = store.playlistsData.length;
     renderPlaylistsSidebar();
   } catch (err) {
-    listEl.innerHTML = `<div class="p-4 text-center small text-danger">Failed to load playlists. Try reconnecting Spotify (/login).</div>`;
+    listEl.innerHTML = `<div class="p-4 text-center small text-danger">Failed to load playlists. Try reconnecting Spotify (/oauth/login).</div>`;
   }
 }
 
@@ -133,6 +284,7 @@ function initApp() {
   const byokEl = document.getElementById('byokModal');
   if (byokEl && window.bootstrap) {
     store.byokModalInstance = new bootstrap.Modal(byokEl);
+    byokEl.addEventListener('show.bs.modal', loadByokModalState);
   }
 
   document.getElementById('tab-all').addEventListener('click', (e) => {
@@ -152,6 +304,19 @@ function initApp() {
   document.getElementById('btn-refresh-playlists').addEventListener('click', fetchPlaylists);
   document.getElementById('btn-new-rule').addEventListener('click', () => openOverrideModal());
   document.getElementById('btn-save-rule').addEventListener('click', saveOverrideRule);
+
+  const saveByokBtn = document.getElementById('btn-save-byok');
+  if (saveByokBtn) {
+    saveByokBtn.addEventListener('click', saveByokCredentials);
+  }
+
+  const logoutBtn = document.getElementById('btn-logout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      window.location.href = '/login.html';
+    });
+  }
 
   const byokBtn = document.getElementById('btn-byok-keys');
   if (byokBtn && store.byokModalInstance) {
@@ -248,6 +413,7 @@ function initApp() {
     }
   });
 
+  fetchCurrentUser();
   fetchOverrides();
   fetchPlaylists();
   updateFeed();

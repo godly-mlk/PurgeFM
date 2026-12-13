@@ -179,13 +179,17 @@ export function renderPlaylistsSidebar() {
   listEl.innerHTML = filtered
     .map((pl) => {
       const ownerHtml = pl.owner ? ' · ' + escapeHtml(pl.owner) : '';
+      // Avoid emitting an empty src attribute when a playlist has no artwork URL.
+      const coverHtml = pl.image
+        ? `<img src="${escapeHtml(pl.image)}" class="playlist-cover" alt="" />`
+        : `<div class="playlist-cover d-inline-flex align-items-center justify-content-center opacity-25" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
       return `
       <button
         type="button"
         class="playlist-item ${pl.id === store.selectedPlaylistId ? 'active' : ''}"
-        data-playlist-id="${pl.id}"
+        data-playlist-id="${escapeHtml(pl.id)}"
       >
-        <img src="${pl.image || ''}" class="playlist-cover ${pl.image ? '' : 'opacity-25'}" alt="" />
+        ${coverHtml}
         <div class="overflow-hidden flex-grow-1">
           <div class="playlist-name text-truncate">${escapeHtml(pl.name)}</div>
           <div class="playlist-sub text-truncate">${pl.trackCount} tracks${ownerHtml}</div>
@@ -284,8 +288,8 @@ export function renderOverridesList() {
         </div>
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
-        <button class="btn btn-sm row-action-btn row-action-edit js-edit-rule" style="opacity: 1;" data-id="${rule.id}">Edit</button>
-        <button class="btn btn-sm row-action-btn row-action-delete js-delete-rule" style="opacity: 1;" data-id="${rule.id}">Del</button>
+        <button class="btn btn-sm row-action-btn row-action-edit js-edit-rule" style="opacity: 1;" data-id="${escapeHtml(rule.id)}">Edit</button>
+        <button class="btn btn-sm row-action-btn row-action-delete js-delete-rule" style="opacity: 1;" data-id="${escapeHtml(rule.id)}">Del</button>
       </div>
     </div>
   `;

@@ -42,7 +42,21 @@ function syncHeroProgressAnchor(nowPlaying) {
 export function tickHeroProgress() {
   const nowPlaying = store.latestData?.nowPlaying;
   const progressWrapEl = document.getElementById('hero-progress-wrap');
-  if (!nowPlaying || !nowPlaying.isPlaying || !nowPlaying.durationMs) {
+  const elapsedEl = document.getElementById('hero-time-elapsed');
+  const durationEl = document.getElementById('hero-time-duration');
+  const fillEl = document.getElementById('hero-progress-fill');
+  const threshEl = document.getElementById('hero-threshold-status');
+
+  if (
+    !nowPlaying ||
+    !nowPlaying.isPlaying ||
+    !nowPlaying.durationMs ||
+    !progressWrapEl ||
+    !elapsedEl ||
+    !durationEl ||
+    !fillEl ||
+    !threshEl
+  ) {
     return;
   }
 
@@ -64,11 +78,10 @@ export function tickHeroProgress() {
   const isReady = displayProgressMs >= thresholdMs;
 
   progressWrapEl.classList.remove('d-none');
-  document.getElementById('hero-time-elapsed').textContent = formatDuration(displayProgressMs);
-  document.getElementById('hero-time-duration').textContent = formatDuration(durationMs);
-  document.getElementById('hero-progress-fill').style.width = `${pct}%`;
+  elapsedEl.textContent = formatDuration(displayProgressMs);
+  durationEl.textContent = formatDuration(durationMs);
+  fillEl.style.width = `${pct}%`;
 
-  const threshEl = document.getElementById('hero-threshold-status');
   threshEl.textContent = isReady
     ? '✓ READY · SCROBBLES WHEN TRACK ENDS OR IS SKIPPED'
     : `${pct}% · SCROBBLES AT 50%`;
@@ -87,6 +100,21 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
   const progressWrapEl = document.getElementById('hero-progress-wrap');
   const overrideBtnEl = document.getElementById('btn-hero-override');
 
+  if (
+    !deckEl ||
+    !ambientEl ||
+    !coverWrapEl ||
+    !statePillEl ||
+    !purgedPillEl ||
+    !titleEl ||
+    !artistLineEl ||
+    !originalLineEl ||
+    !progressWrapEl ||
+    !overrideBtnEl
+  ) {
+    return;
+  }
+
   if (!nowPlaying || !nowPlaying.isPlaying) {
     heroTrackSignature = null;
     heroServerFetchedAtMs = 0;
@@ -102,8 +130,11 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
     statePillEl.textContent = 'NOT PLAYING';
     purgedPillEl.classList.add('d-none');
     titleEl.textContent = 'Nothing playing on Spotify right now';
+    // Prompt unauthenticated visitors to sign in before expecting account-scoped playback.
     artistLineEl.textContent =
-      'Play a song on Spotify to automatically purge its title and scrobble to Last.fm';
+      store.currentUser === null
+        ? 'Sign in or configure your API keys to track Spotify playback and scrobble to Last.fm'
+        : 'Play a song on Spotify to automatically purge its title and scrobble to Last.fm';
     originalLineEl.classList.add('d-none');
     progressWrapEl.classList.add('d-none');
     overrideBtnEl.classList.add('d-none');
@@ -113,7 +144,8 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
   deckEl.classList.add('is-live');
 
   if (nowPlaying.albumArt) {
-    ambientEl.style.backgroundImage = `url("${escapeHtml(nowPlaying.albumArt)}")`;
+    // Quote URLs via JSON.stringify so characters inside external artwork URLs do not break CSS syntax.
+    ambientEl.style.backgroundImage = `url(${JSON.stringify(String(nowPlaying.albumArt))})`;
     ambientEl.classList.add('has-art');
     coverWrapEl.innerHTML = `<img src="${escapeHtml(nowPlaying.albumArt)}" class="hero-cover-img" alt="" />`;
   } else {

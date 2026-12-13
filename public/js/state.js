@@ -22,6 +22,8 @@ export const GUY_FAWKES_SVG = `
 `;
 
 export const store = {
+  // undefined = still checking session, null = signed out, object = signed-in user.
+  currentUser: undefined,
   currentView: 'all',
   latestData: null,
   overridesData: [],
@@ -77,9 +79,11 @@ export function timeAgo(isoString) {
 
 export function escapeHtml(str) {
   if (!str) return '';
+  // Escape single quotes too so single-quoted HTML attributes cannot break out.
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

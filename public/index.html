@@ -53,6 +53,18 @@
         <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)">
           <span class="mono-tag">API</span> Keys
         </button>
+
+        <a href="/login.html" class="btn btn-sm btn-pink px-3" id="btn-login-link">
+          Log In
+        </a>
+
+        <div id="user-account-badge" class="d-none align-items-center gap-2">
+          <span id="nav-user-display" class="small fw-semibold text-white"></span>
+          <button type="button" class="btn btn-sm btn-deck-ghost py-0 px-2" id="btn-logout" style="font-size: 0.72rem;">
+            Log Out
+          </button>
+        </div>
+
         <div class="status-badge">
           <span id="status-dot" class="pulse-dot"></span>
           <span id="status-text">LIVE · 10S</span>
@@ -285,7 +297,7 @@
     </div>
   </div>
 
-  <!-- Personal API Keys Modal -->
+  <!-- Personal API Keys Modal (BYOK) -->
   <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
@@ -295,17 +307,49 @@
         </div>
         <div class="modal-body">
           <p class="small mb-3" style="color: var(--text-secondary);">
-            Connect your own Spotify Developer App and Last.fm API credentials to run PurgeFM independently without user limits.
+            Save your own Spotify Developer App and Last.fm API credentials, then authorize both accounts below.
           </p>
-          <div class="p-3 rounded mb-2" style="background: var(--bg-body); border: 1px solid var(--border-color);">
-            <div class="small fw-bold text-white mb-1">Active Host Mode</div>
-            <div class="small" style="color: var(--text-muted);">
-              Currently running with server environment credentials (<code>.env</code>). Multi-user BYOK storage will bind here when enabled.
+
+          <div id="byok-feedback" class="alert py-2 px-3 small d-none" role="alert"></div>
+
+          <div class="mb-3">
+            <label for="byok-spotify-client-id" class="form-label small fw-semibold text-secondary">Spotify Client ID</label>
+            <input type="text" class="form-control form-control-sm" id="byok-spotify-client-id" placeholder="Spotify Developer Client ID" />
+          </div>
+          <div class="mb-3">
+            <label for="byok-spotify-client-secret" class="form-label small fw-semibold text-secondary">Spotify Client Secret</label>
+            <input type="password" class="form-control form-control-sm" id="byok-spotify-client-secret" placeholder="Leave blank to keep saved secret" />
+          </div>
+
+          <hr class="border-secondary-subtle my-3" />
+
+          <div class="mb-3">
+            <label for="byok-lastfm-api-key" class="form-label small fw-semibold text-secondary">Last.fm API Key</label>
+            <input type="text" class="form-control form-control-sm" id="byok-lastfm-api-key" placeholder="Last.fm API Key" />
+          </div>
+          <div class="mb-3">
+            <label for="byok-lastfm-shared-secret" class="form-label small fw-semibold text-secondary">Last.fm Shared Secret</label>
+            <input type="password" class="form-control form-control-sm" id="byok-lastfm-shared-secret" placeholder="Leave blank to keep saved secret" />
+          </div>
+
+          <div class="p-3 rounded" style="background: var(--bg-body); border: 1px solid var(--border-color);">
+            <div class="small fw-bold text-white mb-2">OAuth Connections</div>
+            <div class="d-flex flex-wrap gap-2">
+              <a href="/oauth/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-spotify">
+                Connect Spotify
+              </a>
+              <a href="/oauth/lastfm/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-lastfm">
+                Connect Last.fm
+              </a>
+            </div>
+            <div id="byok-connection-status" class="small mt-2" style="color: var(--text-muted);">
+              Sign in first to load and connect your personal credentials.
             </div>
           </div>
         </div>
         <div class="modal-footer border-secondary-subtle">
-          <button type="button" class="btn btn-sm btn-pink px-3" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-byok">Save Keys</button>
         </div>
       </div>
     </div>
