@@ -1,29 +1,29 @@
 /**
- * ============================================================================
- * [PurgeFM - SaaS & Stabilization TODO Roadmap]
- * ============================================================================
+- ============================================================================
+- [PurgeFM - SaaS & Stabilization TODO Roadmap]
+- ============================================================================
  *
- * [Phase 1: Core Bugfix & Custom Overrides]
- * - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
- *            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
- * - TODO(2): Implement CRUD API & dashboard UI for custom artist/track/album overrides.
+- [Phase 1: Core Bugfix & Custom Overrides]
+- - TODO(1): Fix bilingual title regex parsing bug (e.g., preserve English
+-            parentheses like "3RACHA (Bang Chan, Changbin, Han)" after Korean).
+- - TODO(2): Implement CRUD API & dashboard UI for custom artist/track/album overrides.
  *
- * [Phase 2: Persistent Database (PostgreSQL / Neon)]
- * - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
- * - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
+- [Phase 2: Persistent Database (PostgreSQL / Neon)]
+- - TODO(3): Migrate from ephemeral in-memory/file storage to PostgreSQL.
+- - TODO(4): Set up multi-tenant tables: `users`, `scrobbles`, `overrides`.
  *
- * [Phase 3: Multi-User BYOK Auth & Security]
- * - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
- *            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
- * - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
- * - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
+- [Phase 3: Multi-User BYOK Auth & Security]
+- - TODO(5): Remove hardcoded `.env` user tokens; build BYOK onboarding UI
+-            (User inputs own Spotify Client ID/Secret + Last.fm OAuth connect).
+- - TODO(6): Encrypt stored user secrets/tokens using AES-256-GCM.
+- - TODO(7): Add session/JWT auth middleware + OAuth `state` CSRF validation.
  *
- * [Phase 4: Multi-User Poller & Launch]
- * - TODO(8): Refactor background poller to iterate active DB users safely
- *            (`Promise.allSettled` + rate-limit handling).
- * - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
- *            & `.env.example`).
- * ============================================================================
+- [Phase 4: Multi-User Poller & Launch]
+- - TODO(8): Refactor background poller to iterate active DB users safely
+-            (`Promise.allSettled` + rate-limit handling).
+- - TODO(9): Prepare public repo (`README.md` with Hosted vs Self-Host guide
+-            & `.env.example`).
+- ============================================================================
  */
 
 import express from 'express';
@@ -51,7 +51,7 @@ app.use(express.json());
 // Populate req.user early so downstream auth checks and BYOK routes share one user context.
 app.use(attachAuthUser(usersService));
 
-app.use('/api/auth', createAuthRouter(usersService, credentialsService));
+app.use('/api/auth', createAuthRouter({ usersService, credentialsService }));
 app.use('/oauth', createOAuthRouter({ credentialsService, requireAuth }));
 app.use(createDashboardRouter({ credentialsService }));
 app.use(createLibraryRouter({ credentialsService }));
