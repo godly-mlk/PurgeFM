@@ -370,19 +370,26 @@ export async function syncScrobblesWithLastFm(userId = DEFAULT_USER_ID, creds = 
       }
     }
 
-    // Preserve recent local scrobbles while Last.fm's recent-tracks API has indexing lag.
+    // Preserve DB-persisted or recent local scrobbles so Last.fm API lag or title mismatches never wipe them.
     const nowMs = Date.now();
-    const pendingLocalEntries = state.scrobbleHistory.filter((localItem) => {
+    const preservedLocalEntries = state.scrobbleHistory.filter((localItem) => {
       const localMs = new Date(localItem.scrobbledAt).getTime();
-      if (Number.isNaN(localMs) || nowMs - localMs > LOCAL_GRACE_WINDOW_MS) {
+      const isRecentLocal = !Number.isNaN(localMs) && nowMs - localMs <= LOCAL_GRACE_WINDOW_MS;
+      const isPersistedInDb = Boolean(localItem.dbId);
+
+      if (!isRecentLocal && !isPersistedInDb) {
         return false;
       }
+
       return !syncedList.some((remoteItem) =>
         matchesEntryWithinWindow(localItem, remoteItem, LOCAL_GRACE_WINDOW_MS)
       );
     });
 
-    const merged = [...pendingLocalEntries, ...syncedList].slice(0, MAX_HISTORY);
+    const merged = [...preservedLocalEntries, ...syncedList]
+      .sort((a, b) => new Date(b.scrobbledAt).getTime() - new Date(a.scrobbledAt).getTime())
+      .slice(0, MAX_HISTORY);
+
     state.scrobbleHistory.length = 0;
     state.scrobbleHistory.push(...merged);
 
