@@ -1,9 +1,7 @@
 const REQUEST_TIMEOUT_MS = 8000;
 const TOKEN_REFRESH_BUFFER_MS = 30000;
 
-let cachedUserAccessToken = null;
-let cachedUserTokenExpiresAtMs = 0;
-let inFlightUserTokenPromise = null;
+const inFlightUserTokenMap = new Map();
 
 let cachedClientAccessToken = null;
 let cachedClientTokenExpiresAtMs = 0;
@@ -11,13 +9,22 @@ let inFlightClientTokenPromise = null;
 
 const albumArtCache = new Map();
 
-function getBasicAuthHeader() {
-  return Buffer.from(
-    `${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`
-  ).toString('base64');
+function resolveSpotifyClientPair(creds = {}) {
+  const clientId = creds.spotify_client_id || process.env.SPOTIFY_CLIENT_ID;
+  const clientSecret = creds.spotify_client_secret || process.env.SPOTIFY_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    throw new Error('Spotify client ID or client secret is missing.');
+  }
+  return { clientId, clientSecret };
 }
 
-export function getSpotifyAuthUrl() {
+function getBasicAuthHeader(creds = {}) {
+  const { clientId, clientSecret } = resolveSpotifyClientPair(creds);
+  return Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+}
+
+export function getSpotifyAuthUrl(creds = {}) {
+  const { clientId } = resolveSpotifyClientPair(creds);
   const scope = [
     'user-read-currently-playing',
     'user-read-playback-state',
@@ -27,7 +34,7 @@ export function getSpotifyAuthUrl() {
 
   const params = new URLSearchParams({
     response_type: 'code',
-    client_id: process.env.SPOTIFY_CLIENT_ID,
+    client_id: clientId,
     scope,
     redirect_uri: process.env.SPOTIFY_REDIRECT_URI,
   });
@@ -35,11 +42,11 @@ export function getSpotifyAuthUrl() {
   return `https://accounts.spotify.com/authorize?${params.toString()}`;
 }
 
-export async function exchangeCodeForTokens(code) {
+export async function exchangeCodeForTokens(code, creds = {}, credentialsService = null) {
   const tokenResponse = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: {
-      Authorization: `Basic ${getBasicAuthHeader()}`,
+      Authorization: `Basic ${getBasicAuthHeader(creds)}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: new URLSearchParams({
@@ -56,40 +63,46 @@ export async function exchangeCodeForTokens(code) {
   }
 
   const tokenData = await tokenResponse.json();
-  if (tokenData.access_token) {
-    const expiresInSec = Number(tokenData.expires_in || 3600);
-    cachedUserAccessToken = tokenData.access_token;
-    cachedUserTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
+  if (creds.user_id && credentialsService && tokenData.access_token) {
+    await credentialsService.saveSpotifyTokens(creds.user_id, tokenData);
   }
 
   return tokenData;
 }
 
-// Refreshes and caches the user access token while deduplicating concurrent requests.
-export async function refreshAccessToken(forceRefresh = false) {
+// Refresh per-user tokens without colliding across users or firing duplicate refresh calls.
+export async function refreshAccessToken(creds = {}, credentialsService = null, forceRefresh = false) {
+  const refreshToken = creds.spotify_refresh_token || process.env.SPOTIFY_REFRESH_TOKEN;
+  const expiresAtMs = creds.spotify_expires_at ? new Date(creds.spotify_expires_at).getTime() : 0;
   const nowMs = Date.now();
+
   if (
     !forceRefresh &&
-    cachedUserAccessToken &&
-    nowMs < cachedUserTokenExpiresAtMs - TOKEN_REFRESH_BUFFER_MS
+    creds.spotify_access_token &&
+    expiresAtMs > nowMs + TOKEN_REFRESH_BUFFER_MS
   ) {
-    return cachedUserAccessToken;
+    return creds.spotify_access_token;
   }
 
-  if (inFlightUserTokenPromise) {
-    return inFlightUserTokenPromise;
+  if (!refreshToken) {
+    throw new Error('Spotify refresh token is missing.');
   }
 
-  inFlightUserTokenPromise = (async () => {
+  const lockKey = creds.user_id ? `user:${creds.user_id}` : `rt:${refreshToken.slice(-12)}`;
+  if (inFlightUserTokenMap.has(lockKey)) {
+    return inFlightUserTokenMap.get(lockKey);
+  }
+
+  const refreshPromise = (async () => {
     const tokenRes = await fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
       headers: {
-        Authorization: `Basic ${getBasicAuthHeader()}`,
+        Authorization: `Basic ${getBasicAuthHeader(creds)}`,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
-        refresh_token: process.env.SPOTIFY_REFRESH_TOKEN,
+        refresh_token: refreshToken,
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -101,19 +114,33 @@ export async function refreshAccessToken(forceRefresh = false) {
 
     const tokenData = await tokenRes.json();
     const expiresInSec = Number(tokenData.expires_in || 3600);
-    cachedUserAccessToken = tokenData.access_token;
-    cachedUserTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
-    return cachedUserAccessToken;
+    const nextAccessToken = tokenData.access_token;
+    const nextRefreshToken = tokenData.refresh_token || refreshToken;
+
+    // Update in-memory creds object so callers within the same cycle immediately see the new token.
+    creds.spotify_access_token = nextAccessToken;
+    creds.spotify_refresh_token = nextRefreshToken;
+    creds.spotify_expires_at = new Date(Date.now() + expiresInSec * 1000).toISOString();
+
+    if (creds.user_id && credentialsService) {
+      await credentialsService.saveSpotifyTokens(creds.user_id, {
+        ...tokenData,
+        refresh_token: nextRefreshToken,
+      });
+    }
+
+    return nextAccessToken;
   })();
 
+  inFlightUserTokenMap.set(lockKey, refreshPromise);
   try {
-    return await inFlightUserTokenPromise;
+    return await refreshPromise;
   } finally {
-    inFlightUserTokenPromise = null;
+    inFlightUserTokenMap.delete(lockKey);
   }
 }
 
-// Retrieves and caches a Client Credentials token for catalog queries.
+// Catalog lookups only need app credentials and can remain shared across users.
 async function getClientCredentialsToken() {
   const nowMs = Date.now();
   if (
@@ -155,8 +182,8 @@ async function getClientCredentialsToken() {
   }
 }
 
-export async function getCurrentlyPlaying() {
-  const accessToken = await refreshAccessToken();
+export async function getCurrentlyPlaying(creds = {}, credentialsService = null) {
+  const accessToken = await refreshAccessToken(creds, credentialsService);
 
   const playerRes = await fetch('https://api.spotify.com/v1/me/player/currently-playing', {
     headers: {
@@ -240,8 +267,8 @@ export async function getGlobalTrackTitle(trackId, isrc) {
   return null;
 }
 
-export async function getUserPlaylists(limit = 50) {
-  const accessToken = await refreshAccessToken();
+export async function getUserPlaylists(limit = 50, creds = {}, credentialsService = null) {
+  const accessToken = await refreshAccessToken(creds, credentialsService);
 
   const res = await fetch(`https://api.spotify.com/v1/me/playlists?limit=${limit}`, {
     headers: {
@@ -270,8 +297,14 @@ export async function getUserPlaylists(limit = 50) {
     }));
 }
 
-export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
-  const accessToken = await refreshAccessToken();
+export async function getPlaylistTracks(
+  playlistId,
+  limit = 50,
+  offset = 0,
+  creds = {},
+  credentialsService = null
+) {
+  const accessToken = await refreshAccessToken(creds, credentialsService);
 
   // Fetch playlist metadata without fields filtering for broad compatibility.
   const metaRes = await fetch(
@@ -365,7 +398,7 @@ export async function getPlaylistTracks(playlistId, limit = 50, offset = 0) {
   };
 }
 
-export async function searchAlbumArt(artist, album) {
+export async function searchAlbumArt(artist, album, creds = {}, credentialsService = null) {
   if (!album) return null;
   const cacheKey = `${(artist || '').toLowerCase()}::${album.toLowerCase()}`;
   if (albumArtCache.has(cacheKey)) {
@@ -373,7 +406,7 @@ export async function searchAlbumArt(artist, album) {
   }
 
   try {
-    const token = await refreshAccessToken();
+    const token = await refreshAccessToken(creds, credentialsService);
     const q = artist ? `album:${album} artist:${artist}` : `album:${album}`;
     const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=album&market=US&limit=1`;
 

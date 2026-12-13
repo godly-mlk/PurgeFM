@@ -9,31 +9,47 @@ import { findMatchingOverride, getAllOverrides } from './overrides.js';
 import { query, isDbEnabled } from '../db/index.js';
 
 const DEFAULT_USER_ID = 'default';
-
-// Tracks the currently playing session; scrobbles are committed only when the track ends or skips.
-let activeSession = null;
-let lastSyncAtMs = 0;
-let isPolling = false;
-let isInitialBootPoll = true;
-let lastCommittedScrobble = null;
-
-let latestNowPlaying = { isPlaying: false };
-const scrobbleHistory = [];
+const LOCAL_GRACE_WINDOW_MS = 120000;
 const MAX_HISTORY = 30;
-const albumArtCache = new Map();
-const finalizingKeys = new Set();
 
-export function getDashboardState() {
+const albumArtCache = new Map();
+// Isolate per-user runtime state so concurrent users never overwrite each other's playback or history.
+const userStates = new Map();
+
+function createUserState(userId) {
   return {
-    serverStatus: 'running',
-    pollIntervalSec: 10,
-    lastfmUsername: process.env.LASTFM_USERNAME || 'NSWER4',
-    nowPlaying: latestNowPlaying,
-    history: scrobbleHistory,
+    userId,
+    activeSession: null,
+    lastSyncAtMs: 0,
+    isPolling: false,
+    isInitialBootPoll: true,
+    lastCommittedScrobble: null,
+    latestNowPlaying: { isPlaying: false },
+    scrobbleHistory: [],
+    finalizingKeys: new Set(),
   };
 }
 
-async function resolveOverrideAlbumArt(artist, album) {
+function getUserState(userId = DEFAULT_USER_ID) {
+  const key = String(userId ?? DEFAULT_USER_ID);
+  if (!userStates.has(key)) {
+    userStates.set(key, createUserState(key));
+  }
+  return userStates.get(key);
+}
+
+export function getDashboardState(userId = DEFAULT_USER_ID, lastfmUsername = null) {
+  const state = getUserState(userId);
+  return {
+    serverStatus: 'running',
+    pollIntervalSec: 10,
+    lastfmUsername: lastfmUsername || process.env.LASTFM_USERNAME || 'NSWER4',
+    nowPlaying: state.latestNowPlaying,
+    history: state.scrobbleHistory,
+  };
+}
+
+async function resolveOverrideAlbumArt(artist, album, apiKey = null) {
   if (!album) return null;
   const cacheKey = `${(artist || '').trim().toLowerCase()}::${album.trim().toLowerCase()}`;
   if (albumArtCache.has(cacheKey)) {
@@ -41,11 +57,12 @@ async function resolveOverrideAlbumArt(artist, album) {
   }
 
   let coverUrl = null;
+  const resolvedApiKey = apiKey || process.env.LASTFM_API_KEY;
 
-  if (process.env.LASTFM_API_KEY && artist) {
+  if (resolvedApiKey && artist) {
     try {
       const lfmUrl = `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=${encodeURIComponent(
-        process.env.LASTFM_API_KEY
+        resolvedApiKey
       )}&artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}&format=json`;
       const res = await fetch(lfmUrl);
       if (res.ok) {
@@ -87,7 +104,7 @@ async function resolveOverrideAlbumArt(artist, album) {
   return coverUrl;
 }
 
-export async function resolveNormalizedTrack(track) {
+export async function resolveNormalizedTrack(track, creds = {}) {
   const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
 
   const hasKoreanTitle = /[가-힣]/.test(track.localizedTitle || '');
@@ -146,7 +163,8 @@ export async function resolveNormalizedTrack(track) {
     finalAlbum = matchedRule.targetAlbum;
     const overriddenCover = await resolveOverrideAlbumArt(
       finalAlbumArtist || finalArtist,
-      finalAlbum
+      finalAlbum,
+      creds.lastfm_api_key
     );
     if (overriddenCover) {
       finalAlbumArt = overriddenCover;
@@ -172,7 +190,7 @@ export async function resolveNormalizedTrack(track) {
   };
 }
 
-async function saveScrobbleToDb(entry) {
+async function saveScrobbleToDb(entry, userId = DEFAULT_USER_ID) {
   if (!isDbEnabled()) return null;
   try {
     const { rows } = await query(
@@ -182,7 +200,7 @@ async function saveScrobbleToDb(entry) {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING id`,
       [
-        DEFAULT_USER_ID,
+        String(userId),
         entry.trackId || null,
         entry.originalTitle,
         entry.normalizedTitle,
@@ -203,7 +221,7 @@ async function saveScrobbleToDb(entry) {
            ORDER BY scrobbled_at DESC, id DESC
            LIMIT $2
          )`,
-      [DEFAULT_USER_ID, MAX_HISTORY]
+      [String(userId), MAX_HISTORY]
     );
 
     return rows[0]?.id ?? null;
@@ -213,7 +231,7 @@ async function saveScrobbleToDb(entry) {
   }
 }
 
-async function loadScrobblesFromDb() {
+async function loadScrobblesFromDb(userId = DEFAULT_USER_ID) {
   if (!isDbEnabled()) return [];
   try {
     const { rows } = await query(
@@ -222,7 +240,7 @@ async function loadScrobblesFromDb() {
        WHERE user_id = $1
        ORDER BY scrobbled_at DESC, id DESC
        LIMIT $2`,
-      [DEFAULT_USER_ID, MAX_HISTORY]
+      [String(userId), MAX_HISTORY]
     );
     return rows.map((r) => ({
       dbId: r.id,
@@ -279,18 +297,35 @@ function isNearDuplicateEntry(prev, next) {
   const nextMs = new Date(next.scrobbledAt).getTime();
   if (Number.isNaN(prevMs) || Number.isNaN(nextMs)) return false;
 
-  return Math.abs(prevMs - nextMs) <= 120000;
+  return Math.abs(prevMs - nextMs) <= LOCAL_GRACE_WINDOW_MS;
 }
 
-export async function syncScrobblesWithLastFm() {
-  try {
-    const lfmRecent = await getRecentScrobbles(MAX_HISTORY);
-    if (!Array.isArray(lfmRecent)) return { synced: false, total: scrobbleHistory.length };
+function matchesEntryWithinWindow(a, b, windowMs = LOCAL_GRACE_WINDOW_MS) {
+  if (!a || !b) return false;
+  const sameArtist =
+    (a.artist || '').trim().toLowerCase() === (b.artist || '').trim().toLowerCase();
+  const sameTitle =
+    (a.normalizedTitle || '').trim().toLowerCase() ===
+    (b.normalizedTitle || '').trim().toLowerCase();
+  if (!sameArtist || !sameTitle) return false;
 
-    lastSyncAtMs = Date.now();
+  const aMs = new Date(a.scrobbledAt).getTime();
+  const bMs = new Date(b.scrobbledAt).getTime();
+  if (Number.isNaN(aMs) || Number.isNaN(bMs)) return true;
+
+  return Math.abs(aMs - bMs) <= windowMs;
+}
+
+export async function syncScrobblesWithLastFm(userId = DEFAULT_USER_ID, creds = {}) {
+  const state = getUserState(userId);
+  try {
+    const lfmRecent = await getRecentScrobbles(MAX_HISTORY, creds);
+    if (!Array.isArray(lfmRecent)) return { synced: false, total: state.scrobbleHistory.length };
+
+    state.lastSyncAtMs = Date.now();
 
     const prevByKey = new Map();
-    for (const item of scrobbleHistory) {
+    for (const item of state.scrobbleHistory) {
       const key = `${(item.artist || '').trim().toLowerCase()}::${(item.normalizedTitle || '').trim().toLowerCase()}`;
       if (!prevByKey.has(key)) {
         prevByKey.set(key, item);
@@ -334,13 +369,26 @@ export async function syncScrobblesWithLastFm() {
       }
     }
 
-    scrobbleHistory.length = 0;
-    scrobbleHistory.push(...syncedList);
+    // Preserve recent local scrobbles while Last.fm's recent-tracks API has indexing lag.
+    const nowMs = Date.now();
+    const pendingLocalEntries = state.scrobbleHistory.filter((localItem) => {
+      const localMs = new Date(localItem.scrobbledAt).getTime();
+      if (Number.isNaN(localMs) || nowMs - localMs > LOCAL_GRACE_WINDOW_MS) {
+        return false;
+      }
+      return !syncedList.some((remoteItem) =>
+        matchesEntryWithinWindow(localItem, remoteItem, LOCAL_GRACE_WINDOW_MS)
+      );
+    });
 
-    return { synced: true, total: scrobbleHistory.length };
+    const merged = [...pendingLocalEntries, ...syncedList].slice(0, MAX_HISTORY);
+    state.scrobbleHistory.length = 0;
+    state.scrobbleHistory.push(...merged);
+
+    return { synced: true, total: state.scrobbleHistory.length };
   } catch (err) {
-    console.warn('[WARN] Last.fm scrobble sync failed:', err.message);
-    return { synced: false, total: scrobbleHistory.length, error: err.message };
+    console.warn(`[WARN] Last.fm scrobble sync failed for user ${userId}:`, err.message);
+    return { synced: false, total: state.scrobbleHistory.length, error: err.message };
   }
 }
 
@@ -348,23 +396,23 @@ function getGuardWindowSec(session) {
   return Math.min(Math.max((session.durationSec || 60) * 0.5, 45), 120);
 }
 
-// Dynamic guard window: blocks rapid skip/split duplicates without breaking <2m track streaks.
-function isDuplicateOfLatestScrobble(session) {
+// Use a dynamic window so rapid skip/split events deduplicate without breaking <2m track streaks.
+function isDuplicateOfLatestScrobble(state, session) {
   const artistKey = (session.finalArtist || '').trim().toLowerCase();
   const titleKey = (session.finalTitle || '').trim().toLowerCase();
   const guardWindowSec = getGuardWindowSec(session);
 
-  if (lastCommittedScrobble) {
+  if (state.lastCommittedScrobble) {
     const sameCommittedTrack =
-      lastCommittedScrobble.artistKey === artistKey &&
-      lastCommittedScrobble.titleKey === titleKey;
-    const elapsedCommittedSec = (Date.now() - lastCommittedScrobble.committedAtMs) / 1000;
+      state.lastCommittedScrobble.artistKey === artistKey &&
+      state.lastCommittedScrobble.titleKey === titleKey;
+    const elapsedCommittedSec = (Date.now() - state.lastCommittedScrobble.committedAtMs) / 1000;
     if (sameCommittedTrack && elapsedCommittedSec >= 0 && elapsedCommittedSec <= guardWindowSec) {
       return true;
     }
   }
 
-  const latest = scrobbleHistory[0];
+  const latest = state.scrobbleHistory[0];
   if (!latest) return false;
 
   const latestMs = new Date(latest.scrobbledAt).getTime();
@@ -382,45 +430,55 @@ function isDuplicateOfLatestScrobble(session) {
   return Boolean(sameTrackId || sameNormalizedMeta);
 }
 
-// Finalizes the previous track ONLY after it finishes, skips, or stops (provided >= 50% was played).
-async function finalizeActiveSession(session) {
+async function finalizeActiveSession(userId, creds, session) {
+  const state = getUserState(userId);
   if (!session || session.finalized) return;
 
   const lockKey = `${session.trackKey}::${session.startedAtSec}`;
-  if (finalizingKeys.has(lockKey)) return;
+  if (state.finalizingKeys.has(lockKey)) return;
 
-  finalizingKeys.add(lockKey);
+  state.finalizingKeys.add(lockKey);
   session.finalized = true;
 
   try {
     const scrobbleThresholdSec = Math.min(session.durationSec * 0.5, 240);
     if (session.durationSec < 30 || session.maxProgressSec < scrobbleThresholdSec) {
       console.log(
-        `[SKIPPED] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
+        `[SKIPPED] [user=${userId}] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
           session.maxProgressSec
         )}s / ${Math.floor(session.durationSec)}s)`
       );
       return;
     }
 
-    if (isDuplicateOfLatestScrobble(session)) {
+    if (isDuplicateOfLatestScrobble(state, session)) {
       const guardWindowSec = getGuardWindowSec(session);
       console.log(
-        `[DUPLICATE GUARD] Ignored duplicate scrobble within ${Math.round(guardWindowSec)}s: ${session.finalArtist} - ${session.finalTitle}`
+        `[DUPLICATE GUARD] [user=${userId}] Ignored duplicate scrobble within ${Math.round(guardWindowSec)}s: ${session.finalArtist} - ${session.finalTitle}`
       );
       return;
     }
 
-    await scrobbleTrack({
-      artist: session.finalArtist,
-      track: session.finalTitle,
-      album: session.finalAlbum,
-      albumArtist: session.finalAlbumArtist,
-      timestampSec: session.startedAtSec,
-      durationSec: Math.floor(session.durationSec),
-    });
+    const scrobbleResult = await scrobbleTrack(
+      {
+        artist: session.finalArtist,
+        track: session.finalTitle,
+        album: session.finalAlbum,
+        albumArtist: session.finalAlbumArtist,
+        timestampSec: session.startedAtSec,
+        durationSec: Math.floor(session.durationSec),
+      },
+      creds
+    );
 
-    lastCommittedScrobble = {
+    if (scrobbleResult?.deduped) {
+      console.log(
+        `[COOLDOWN DEDUPED] [user=${userId}] Skipped burst scrobble for ${session.finalArtist} - ${session.finalTitle}`
+      );
+      return;
+    }
+
+    state.lastCommittedScrobble = {
       artistKey: (session.finalArtist || '').trim().toLowerCase(),
       titleKey: (session.finalTitle || '').trim().toLowerCase(),
       committedAtMs: Date.now(),
@@ -437,51 +495,64 @@ async function finalizeActiveSession(session) {
       scrobbledAt: new Date().toISOString(),
     };
 
-    const insertedId = await saveScrobbleToDb(historyEntry);
+    const insertedId = await saveScrobbleToDb(historyEntry, userId);
     if (insertedId) {
       historyEntry.dbId = insertedId;
     }
 
-    scrobbleHistory.unshift(historyEntry);
-    if (scrobbleHistory.length > MAX_HISTORY) {
-      scrobbleHistory.length = MAX_HISTORY;
+    state.scrobbleHistory.unshift(historyEntry);
+    if (state.scrobbleHistory.length > MAX_HISTORY) {
+      state.scrobbleHistory.length = MAX_HISTORY;
     }
 
-    console.log(`[SCROBBLED] ${session.finalArtist} - ${session.finalTitle} [${session.finalAlbum}]`);
+    console.log(
+      `[SCROBBLED] [user=${userId}] ${session.finalArtist} - ${session.finalTitle} [${session.finalAlbum}]`
+    );
   } catch (err) {
-    console.error('[ERROR] Failed to finalize scrobble:', err.message);
+    console.error(`[ERROR] Failed to finalize scrobble for user ${userId}:`, err.message);
   } finally {
-    finalizingKeys.delete(lockKey);
+    state.finalizingKeys.delete(lockKey);
   }
 }
 
-async function pollPlayback() {
-  if (isPolling) return;
-  isPolling = true;
+async function resolveUserCredentials(userId, credentialsService) {
+  if (!credentialsService || userId === DEFAULT_USER_ID) {
+    return { user_id: userId };
+  }
+  const creds = await credentialsService.getByUserId(userId);
+  return creds ? { ...creds, user_id: userId } : { user_id: userId };
+}
+
+export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsService = null) {
+  const state = getUserState(userId);
+  if (state.isPolling) return;
+  state.isPolling = true;
 
   try {
-    if (Date.now() - lastSyncAtMs >= 20000) {
-      await syncScrobblesWithLastFm();
+    const creds = await resolveUserCredentials(userId, credentialsService);
+
+    if (Date.now() - state.lastSyncAtMs >= 20000) {
+      await syncScrobblesWithLastFm(userId, creds);
     }
 
-    const track = await getCurrentlyPlaying();
+    const track = await getCurrentlyPlaying(creds, credentialsService);
 
-    // Playback stopped or paused: finalize previous session if >= 50%, then clear Now Playing.
+    // Clear Now Playing once playback stops or pauses so stale status does not linger.
     if (!track.isPlaying || !track.localizedTitle) {
-      if (activeSession) {
-        const endedSession = activeSession;
-        activeSession = null;
-        latestNowPlaying = { isPlaying: false };
-        await finalizeActiveSession(endedSession);
+      if (state.activeSession) {
+        const endedSession = state.activeSession;
+        state.activeSession = null;
+        state.latestNowPlaying = { isPlaying: false };
+        await finalizeActiveSession(userId, creds, endedSession);
       } else {
-        latestNowPlaying = { isPlaying: false };
+        state.latestNowPlaying = { isPlaying: false };
       }
-      isInitialBootPoll = false;
+      state.isInitialBootPoll = false;
       return;
     }
 
     const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } =
-      await resolveNormalizedTrack(track);
+      await resolveNormalizedTrack(track, creds);
 
     const trackKey =
       track.trackId ||
@@ -489,21 +560,21 @@ async function pollPlayback() {
     const durationSec = (track.durationMs || 0) / 1000;
     const progressSec = (track.progressMs || 0) / 1000;
 
-    const isDifferentTrack = activeSession && activeSession.trackKey !== trackKey;
+    const isDifferentTrack = state.activeSession && state.activeSession.trackKey !== trackKey;
     const isLoopReplayed =
-      activeSession &&
+      state.activeSession &&
       !isDifferentTrack &&
-      activeSession.maxProgressSec >= Math.min(activeSession.durationSec * 0.5, 240) &&
+      state.activeSession.maxProgressSec >= Math.min(state.activeSession.durationSec * 0.5, 240) &&
       progressSec < 15;
 
-    // Track changed or restarted from the beginning: finalize the previous session first.
+    // Finalize the prior track before starting a new session so its played duration stays accurate.
     if (isDifferentTrack || isLoopReplayed) {
-      const finishedSession = activeSession;
-      activeSession = null;
-      await finalizeActiveSession(finishedSession);
+      const finishedSession = state.activeSession;
+      state.activeSession = null;
+      await finalizeActiveSession(userId, creds, finishedSession);
     }
 
-    latestNowPlaying = {
+    state.latestNowPlaying = {
       isPlaying: true,
       albumArt: finalAlbumArt,
       originalTitle: track.localizedTitle,
@@ -519,8 +590,8 @@ async function pollPlayback() {
       fetchedAtMs: Date.now(),
     };
 
-    if (!activeSession) {
-      activeSession = {
+    if (!state.activeSession) {
+      state.activeSession = {
         trackKey,
         trackId: track.trackId || null,
         originalTitle: track.localizedTitle,
@@ -536,74 +607,91 @@ async function pollPlayback() {
         finalized: false,
       };
 
-      if (!(isInitialBootPoll && isDuplicateOfLatestScrobble(activeSession))) {
-        await updateNowPlaying({
-          artist: finalArtist,
-          track: finalTitle,
-          album: finalAlbum,
-          albumArtist: finalAlbumArtist,
-          durationSec: Math.floor(durationSec),
-        });
-        console.log(`[NOW PLAYING] ${finalArtist} - ${finalTitle} [${finalAlbum}]`);
+      if (!(state.isInitialBootPoll && isDuplicateOfLatestScrobble(state, state.activeSession))) {
+        await updateNowPlaying(
+          {
+            artist: finalArtist,
+            track: finalTitle,
+            album: finalAlbum,
+            albumArtist: finalAlbumArtist,
+            durationSec: Math.floor(durationSec),
+          },
+          creds
+        );
+        console.log(
+          `[NOW PLAYING] [user=${userId}] ${finalArtist} - ${finalTitle} [${finalAlbum}]`
+        );
       }
     } else {
-      activeSession.finalTitle = finalTitle;
-      activeSession.finalArtist = finalArtist;
-      activeSession.finalAlbum = finalAlbum;
-      activeSession.finalAlbumArtist = finalAlbumArtist;
-      activeSession.finalAlbumArt = finalAlbumArt;
-      if (durationSec > 0) activeSession.durationSec = durationSec;
-      if (progressSec > activeSession.maxProgressSec) {
-        activeSession.maxProgressSec = progressSec;
+      state.activeSession.finalTitle = finalTitle;
+      state.activeSession.finalArtist = finalArtist;
+      state.activeSession.finalAlbum = finalAlbum;
+      state.activeSession.finalAlbumArtist = finalAlbumArtist;
+      state.activeSession.finalAlbumArt = finalAlbumArt;
+      if (durationSec > 0) state.activeSession.durationSec = durationSec;
+      if (progressSec > state.activeSession.maxProgressSec) {
+        state.activeSession.maxProgressSec = progressSec;
       }
     }
 
-    isInitialBootPoll = false;
+    state.isInitialBootPoll = false;
   } catch (error) {
-    console.error('[ERROR] Poller cycle failed:', error.message);
+    console.error(`[ERROR] Poller cycle failed for user ${userId}:`, error.message);
   } finally {
-    isPolling = false;
+    state.isPolling = false;
   }
 }
 
-export async function startScrobblePoller(intervalMs = 10000) {
-  console.log(`[INFO] PurgeFM Auto-Scrobbler started (${intervalMs / 1000}s interval)`);
+export async function startScrobblePoller(
+  intervalMs = 10000,
+  { userId = DEFAULT_USER_ID, credentialsService = null } = {}
+) {
+  const state = getUserState(userId);
+  console.log(
+    `[INFO] PurgeFM Auto-Scrobbler started for user=${userId} (${intervalMs / 1000}s interval)`
+  );
 
-  const dbHistory = await loadScrobblesFromDb();
+  const creds = await resolveUserCredentials(userId, credentialsService);
+  const dbHistory = await loadScrobblesFromDb(userId);
   if (dbHistory.length > 0) {
-    scrobbleHistory.push(...dbHistory.slice(0, MAX_HISTORY));
-    console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from PostgreSQL`);
-    await syncScrobblesWithLastFm();
+    state.scrobbleHistory.push(...dbHistory.slice(0, MAX_HISTORY));
+    console.log(
+      `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from PostgreSQL (user=${userId})`
+    );
+    await syncScrobblesWithLastFm(userId, creds);
   } else {
     try {
-      const initialTracks = await getRecentScrobbles(MAX_HISTORY);
+      const initialTracks = await getRecentScrobbles(MAX_HISTORY, creds);
       if (initialTracks.length > 0) {
-        scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
-        console.log(`[INFO] Loaded ${scrobbleHistory.length} recent scrobbles from Last.fm`);
+        state.scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
+        console.log(
+          `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from Last.fm (user=${userId})`
+        );
       }
     } catch (err) {
-      console.warn('[WARN] Failed to load initial Last.fm history:', err.message);
+      console.warn(`[WARN] Failed to load initial Last.fm history (user=${userId}):`, err.message);
     }
   }
 
-  await pollPlayback();
-  return setInterval(pollPlayback, intervalMs);
+  await pollUserPlayback(userId, credentialsService);
+  return setInterval(() => pollUserPlayback(userId, credentialsService), intervalMs);
 }
 
-export async function deleteScrobbleByIndex(index) {
+export async function deleteScrobbleByIndex(index, userId = DEFAULT_USER_ID) {
+  const state = getUserState(userId);
   const idx = Number(index);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= scrobbleHistory.length) {
-    return { deleted: false, total: scrobbleHistory.length };
+  if (!Number.isInteger(idx) || idx < 0 || idx >= state.scrobbleHistory.length) {
+    return { deleted: false, total: state.scrobbleHistory.length };
   }
 
-  const [removed] = scrobbleHistory.splice(idx, 1);
+  const [removed] = state.scrobbleHistory.splice(idx, 1);
 
   if (removed && isDbEnabled()) {
     try {
       if (removed.dbId) {
         await query(`DELETE FROM scrobbles WHERE id = $1 AND user_id = $2`, [
           removed.dbId,
-          DEFAULT_USER_ID,
+          String(userId),
         ]);
       } else {
         await query(
@@ -616,7 +704,7 @@ export async function deleteScrobbleByIndex(index) {
                AND scrobbled_at = $4::timestamptz
              LIMIT 1
            )`,
-          [DEFAULT_USER_ID, removed.artist, removed.normalizedTitle, removed.scrobbledAt]
+          [String(userId), removed.artist, removed.normalizedTitle, removed.scrobbledAt]
         );
       }
     } catch (err) {
@@ -624,5 +712,5 @@ export async function deleteScrobbleByIndex(index) {
     }
   }
 
-  return { deleted: true, total: scrobbleHistory.length };
+  return { deleted: true, total: state.scrobbleHistory.length };
 }

@@ -4,20 +4,28 @@ const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
 const REQUEST_TIMEOUT_MS = 8000;
 const RAPID_SCROBBLE_COOLDOWN_MS = 15000;
 
-// Prevents duplicate concurrent POST requests for the exact same scrobble payload.
+// Scope in-flight and cooldown maps by user/session so concurrent users never collide.
 const inFlightScrobbles = new Map();
-// Prevents rapid back-to-back scrobble bursts for the same track within a short window.
 const recentScrobbleHits = new Map();
 
-// Last.fm API signature requires alphabetical sorting of all params except 'format'.
-function generateApiSignature(params) {
+function resolveLastFmConfig(creds = {}) {
+  return {
+    userId: creds.user_id ?? null,
+    apiKey: creds.lastfm_api_key || process.env.LASTFM_API_KEY,
+    sharedSecret: creds.lastfm_shared_secret || process.env.LASTFM_SHARED_SECRET,
+    sessionKey: creds.lastfm_session_key || process.env.LASTFM_SESSION_KEY,
+    username: creds.lastfm_username || process.env.LASTFM_USERNAME || 'NSWER4',
+  };
+}
+
+// Last.fm signature rules require alphabetical sorting of all parameters except 'format'.
+function generateApiSignature(params, sharedSecret) {
   const sortedKeys = Object.keys(params)
     .filter((key) => key !== 'format' && params[key] !== undefined && params[key] !== null)
     .sort();
 
   const signatureBase =
-    sortedKeys.map((key) => `${key}${params[key]}`).join('') +
-    process.env.LASTFM_SHARED_SECRET;
+    sortedKeys.map((key) => `${key}${params[key]}`).join('') + sharedSecret;
 
   return crypto.createHash('md5').update(signatureBase, 'utf8').digest('hex');
 }
@@ -31,8 +39,8 @@ async function parseJsonSafely(res, contextLabel) {
   }
 }
 
-export function getLastFmAuthUrl(callbackUrl) {
-  const apiKey = process.env.LASTFM_API_KEY;
+export function getLastFmAuthUrl(callbackUrl, creds = {}) {
+  const { apiKey } = resolveLastFmConfig(creds);
   const params = new URLSearchParams({ api_key: apiKey });
   if (callbackUrl) {
     params.set('cb', callbackUrl);
@@ -40,14 +48,15 @@ export function getLastFmAuthUrl(callbackUrl) {
   return `https://www.last.fm/api/auth/?${params.toString()}`;
 }
 
-export async function getLastFmSession(token) {
+export async function getLastFmSession(token, creds = {}) {
+  const { apiKey, sharedSecret } = resolveLastFmConfig(creds);
   const params = {
     method: 'auth.getSession',
-    api_key: process.env.LASTFM_API_KEY,
+    api_key: apiKey,
     token,
   };
 
-  params.api_sig = generateApiSignature(params);
+  params.api_sig = generateApiSignature(params, sharedSecret);
   params.format = 'json';
 
   const query = new URLSearchParams(params);
@@ -63,15 +72,19 @@ export async function getLastFmSession(token) {
   return data.session;
 }
 
-export async function updateNowPlaying({ artist, track, album, albumArtist, durationSec }) {
-  if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
+export async function updateNowPlaying(
+  { artist, track, album, albumArtist, durationSec },
+  creds = {}
+) {
+  const { apiKey, sharedSecret, sessionKey } = resolveLastFmConfig(creds);
+  if (!apiKey || !sessionKey) {
     return { skipped: true };
   }
 
   const params = {
     method: 'track.updateNowPlaying',
-    api_key: process.env.LASTFM_API_KEY,
-    sk: process.env.LASTFM_SESSION_KEY,
+    api_key: apiKey,
+    sk: sessionKey,
     artist,
     track,
     ...(album && { album }),
@@ -79,7 +92,7 @@ export async function updateNowPlaying({ artist, track, album, albumArtist, dura
     ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
   };
 
-  params.api_sig = generateApiSignature(params);
+  params.api_sig = generateApiSignature(params, sharedSecret);
   params.format = 'json';
 
   const res = await fetch(LASTFM_API_URL, {
@@ -97,22 +110,20 @@ export async function updateNowPlaying({ artist, track, album, albumArtist, dura
   return data;
 }
 
-export async function scrobbleTrack({
-  artist,
-  track,
-  album,
-  albumArtist,
-  timestampSec,
-  durationSec,
-}) {
-  if (!process.env.LASTFM_API_KEY || !process.env.LASTFM_SESSION_KEY) {
+export async function scrobbleTrack(
+  { artist, track, album, albumArtist, timestampSec, durationSec },
+  creds = {}
+) {
+  const { userId, apiKey, sharedSecret, sessionKey } = resolveLastFmConfig(creds);
+  if (!apiKey || !sessionKey) {
     throw new Error('Last.fm API key or session key is missing');
   }
 
   const cleanArtist = (artist || '').trim().toLowerCase();
   const cleanTrack = (track || '').trim().toLowerCase();
   const normalizedTs = Math.floor(timestampSec || Date.now() / 1000);
-  const dedupeKey = `${cleanArtist}::${cleanTrack}`;
+  const userScope = userId ?? sessionKey.slice(-10);
+  const dedupeKey = `${userScope}::${cleanArtist}::${cleanTrack}`;
 
   if (inFlightScrobbles.has(dedupeKey)) {
     return inFlightScrobbles.get(dedupeKey);
@@ -139,8 +150,8 @@ export async function scrobbleTrack({
   const requestPromise = (async () => {
     const params = {
       method: 'track.scrobble',
-      api_key: process.env.LASTFM_API_KEY,
-      sk: process.env.LASTFM_SESSION_KEY,
+      api_key: apiKey,
+      sk: sessionKey,
       artist,
       track,
       timestamp: normalizedTs,
@@ -149,7 +160,7 @@ export async function scrobbleTrack({
       ...(durationSec && durationSec > 0 && { duration: Math.floor(durationSec) }),
     };
 
-    params.api_sig = generateApiSignature(params);
+    params.api_sig = generateApiSignature(params, sharedSecret);
     params.format = 'json';
 
     const res = await fetch(LASTFM_API_URL, {
@@ -189,18 +200,19 @@ export async function scrobbleTrack({
   }
 }
 
-export async function getRecentScrobbles(limit = 20) {
-  const apiKey = process.env.LASTFM_API_KEY;
-  const username = process.env.LASTFM_USERNAME || 'NSWER4';
+export async function getRecentScrobbles(limit = 20, creds = {}) {
+  const { apiKey, username } = resolveLastFmConfig(creds);
   if (!apiKey) return [];
 
   const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 200);
+  // Bust intermediate caches so recently committed scrobbles appear as soon as Last.fm indexes them.
   const params = new URLSearchParams({
     method: 'user.getrecenttracks',
     user: username,
     api_key: apiKey,
     limit: String(safeLimit),
     format: 'json',
+    _t: String(Date.now()),
   });
 
   const res = await fetch(`${LASTFM_API_URL}?${params.toString()}`, {

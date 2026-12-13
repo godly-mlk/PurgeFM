@@ -7,7 +7,7 @@ const { Pool } = pg;
 
 let pool = null;
 
-// Enables SSL for remote databases (such as Neon) while disabling it for local hosts.
+// Use SSL for remote hosts such as Neon while keeping local connections plain.
 function shouldUseSsl(connectionString) {
   return !(
     connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
@@ -25,7 +25,7 @@ if (process.env.DATABASE_URL) {
     connectionTimeoutMillis: 10000,
   });
 
-  // Prevent idle client disconnects from crashing the Node.js process.
+  // Prevent idle client disconnects from crashing the Node process.
   pool.on('error', (err) => {
     console.error('[ERROR] Unexpected PostgreSQL pool error:', err.message);
   });
@@ -36,11 +36,21 @@ export function isDbEnabled() {
 }
 
 export async function query(text, params = []) {
+  // Throw explicitly so missing DB configuration is never masked as an empty result set.
   if (!pool) {
     throw new Error('PostgreSQL pool is not initialized (missing DATABASE_URL).');
   }
   return pool.query(text, params);
 }
+
+// Expose a query/status interface so service factories like createUsersService(db) stay decoupled from pool lifecycle.
+export const db = {
+  query,
+  isEnabled: isDbEnabled,
+  get pool() {
+    return pool;
+  },
+};
 
 export async function closeDatabase() {
   if (!pool) return;
@@ -59,6 +69,37 @@ export async function initDatabase() {
   }
 
   try {
+    // Create users first so foreign keys from credentials or user-scoped records always have a valid parent row.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(100) NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    // Store per-user BYOK keys, OAuth tokens, and Last.fm sessions so multi-user polling stays isolated.
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS credentials (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        spotify_client_id TEXT,
+        spotify_client_secret TEXT,
+        spotify_access_token TEXT,
+        spotify_refresh_token TEXT,
+        spotify_expires_at TIMESTAMPTZ,
+        lastfm_api_key TEXT,
+        lastfm_shared_secret TEXT,
+        lastfm_session_key TEXT,
+        lastfm_username TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS overrides (
         id TEXT PRIMARY KEY,
