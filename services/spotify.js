@@ -9,7 +9,17 @@ import {
 
 export { getSpotifyAuthUrl, exchangeCodeForTokens, refreshAccessToken };
 
+const MAX_ART_CACHE_ENTRIES = 500;
 const albumArtCache = new Map();
+
+function setBoundedArtCache(key, value) {
+  if (!value) return;
+  if (albumArtCache.size >= MAX_ART_CACHE_ENTRIES) {
+    const oldestKey = albumArtCache.keys().next().value;
+    if (oldestKey !== undefined) albumArtCache.delete(oldestKey);
+  }
+  albumArtCache.set(key, value);
+}
 
 /**
  * Normalizes a raw Spotify track object into PurgeFM's internal track shape.
@@ -79,10 +89,11 @@ export async function getCurrentlyPlaying(creds = {}, credentialsService = null)
  * Queries the US Spotify catalog via Client Credentials to retrieve non-localized English track titles.
  * @param {string|null} trackId
  * @param {string|null} isrc
+ * @param {Object} [creds]
  * @returns {Promise<string|null>}
  */
-export async function getGlobalTrackTitle(trackId, isrc) {
-  const appToken = await getClientCredentialsToken();
+export async function getGlobalTrackTitle(trackId, isrc, creds = {}) {
+  const appToken = await getClientCredentialsToken(creds);
   if (!appToken) return null;
 
   const safeIsrc = cleanStr(isrc);
@@ -124,14 +135,17 @@ export async function getGlobalTrackTitle(trackId, isrc) {
  */
 export async function getUserPlaylists(limit = 50, creds = {}, credentialsService = null) {
   const accessToken = await refreshAccessToken(creds, credentialsService);
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 50);
   const res = await spotifyGet(
-    `https://api.spotify.com/v1/me/playlists?limit=${limit}`,
+    `https://api.spotify.com/v1/me/playlists?limit=${safeLimit}`,
     accessToken
   );
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Spotify Playlists Error (${res.status}): ${errText}`);
+    const err = new Error(`Spotify Playlists Error (${res.status}): ${errText}`);
+    err.status = res.status;
+    throw err;
   }
 
   const data = await res.json();
@@ -167,6 +181,8 @@ export async function getPlaylistTracks(
 ) {
   const accessToken = await refreshAccessToken(creds, credentialsService);
   const encodedId = encodeURIComponent(playlistId);
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const safeOffset = Math.max(Number(offset) || 0, 0);
 
   const metaRes = await spotifyGet(
     `https://api.spotify.com/v1/playlists/${encodedId}`,
@@ -174,13 +190,18 @@ export async function getPlaylistTracks(
   );
   if (!metaRes.ok) {
     const errText = await metaRes.text();
-    throw new Error(`Spotify Playlist Meta Error (${metaRes.status}): ${errText}`);
+    const err = new Error(`Spotify Playlist Meta Error (${metaRes.status}): ${errText}`);
+    err.status = metaRes.status;
+    throw err;
   }
 
   const plData = await metaRes.json();
   let resolvedTotal = plData.tracks?.total ?? plData.items?.total ?? 0;
 
-  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+  const query = new URLSearchParams({
+    limit: String(safeLimit),
+    offset: String(safeOffset),
+  }).toString();
   let rawItems = null;
 
   for (const suffix of ['items', 'tracks']) {
@@ -199,7 +220,7 @@ export async function getPlaylistTracks(
   if (!rawItems) {
     const container = plData.items || plData.tracks || {};
     const fullList = Array.isArray(container) ? container : container.items || [];
-    rawItems = fullList.slice(offset, offset + limit);
+    rawItems = fullList.slice(safeOffset, safeOffset + safeLimit);
     if (!resolvedTotal) resolvedTotal = fullList.length;
   }
 
@@ -218,8 +239,8 @@ export async function getPlaylistTracks(
     image: cleanStr(plData.images?.[0]?.url),
     owner: plData.owner?.display_name || '',
     totalTracks: resolvedTotal,
-    limit,
-    offset,
+    limit: safeLimit,
+    offset: safeOffset,
     tracks,
   };
 }
@@ -254,7 +275,7 @@ export async function searchAlbumArt(artist, album, creds = {}, credentialsServi
       const data = await res.json();
       const coverUrl = cleanStr(data?.albums?.items?.[0]?.images?.[0]?.url);
       if (coverUrl) {
-        albumArtCache.set(cacheKey, coverUrl);
+        setBoundedArtCache(cacheKey, coverUrl);
         return coverUrl;
       }
     }

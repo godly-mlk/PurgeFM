@@ -8,7 +8,23 @@ const DATA_DIR = path.resolve('data');
 const OVERRIDES_FILE = path.join(DATA_DIR, 'overrides.json');
 const DEFAULT_USER_ID = 'default';
 
-let overridesCache = [];
+// Map<string, Array<Object>> keyed by normalized userId
+const overridesByUser = new Map();
+
+function resolveUserId(userId) {
+  if (userId === undefined || userId === null || String(userId).trim() === '') {
+    return DEFAULT_USER_ID;
+  }
+  return String(userId).trim();
+}
+
+function getUserRulesList(userId) {
+  const uid = resolveUserId(userId);
+  if (!overridesByUser.has(uid)) {
+    overridesByUser.set(uid, []);
+  }
+  return overridesByUser.get(uid);
+}
 
 // Rule fields are stored as non-null strings, so empty strings replace nulls.
 function normalizeText(value) {
@@ -17,6 +33,8 @@ function normalizeText(value) {
 
 function canonicalizeKey(value) {
   return normalizeText(value)
+    .replace(/\u3000/g, ' ')
+    .replace(/－/g, '-')
     .toLowerCase()
     .replace(/[–—−-]/g, '-')
     .replace(/\s+/g, ' ');
@@ -24,15 +42,22 @@ function canonicalizeKey(value) {
 
 function mapRowToRule(row) {
   return {
-    id: row.id,
-    matchTitle: row.match_title || '',
-    matchArtist: row.match_artist || '',
-    targetTitle: row.target_title || '',
-    targetArtist: row.target_artist || '',
-    targetAlbum: row.target_album || '',
-    targetAlbumArtist: row.target_album_artist || '',
-    createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
-    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+    id: row.id || crypto.randomUUID(),
+    userId: resolveUserId(row.user_id ?? row.userId),
+    matchTitle: normalizeText(row.match_title ?? row.matchTitle),
+    matchArtist: normalizeText(row.match_artist ?? row.matchArtist),
+    targetTitle: normalizeText(row.target_title ?? row.targetTitle),
+    targetArtist: normalizeText(row.target_artist ?? row.targetArtist),
+    targetAlbum: normalizeText(row.target_album ?? row.targetAlbum),
+    targetAlbumArtist: normalizeText(row.target_album_artist ?? row.targetAlbumArtist),
+    createdAt:
+      row.created_at || row.createdAt
+        ? new Date(row.created_at || row.createdAt).toISOString()
+        : new Date().toISOString(),
+    updatedAt:
+      row.updated_at || row.updatedAt
+        ? new Date(row.updated_at || row.updatedAt).toISOString()
+        : undefined,
   };
 }
 
@@ -41,7 +66,7 @@ function loadLocalFallback() {
     if (!fs.existsSync(OVERRIDES_FILE)) return [];
     const raw = fs.readFileSync(OVERRIDES_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(mapRowToRule) : [];
   } catch {
     return [];
   }
@@ -49,79 +74,98 @@ function loadLocalFallback() {
 
 export async function initOverridesStore(dbConnected = undefined) {
   const useDb = typeof dbConnected === 'boolean' ? dbConnected && isDbEnabled() : isDbEnabled();
+  overridesByUser.clear();
 
   if (!useDb) {
-    overridesCache = loadLocalFallback();
-    return overridesCache;
+    const fallbackRules = loadLocalFallback();
+    for (const rule of fallbackRules) {
+      getUserRulesList(rule.userId).push(rule);
+    }
+    return fallbackRules;
   }
 
   try {
     const { rows } = await query(
-      `SELECT id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
+      `SELECT id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
        FROM overrides
-       WHERE user_id = $1
-       ORDER BY created_at DESC`,
-      [DEFAULT_USER_ID]
+       ORDER BY created_at DESC`
     );
 
     if (rows.length === 0) {
-      // Seed PostgreSQL once from legacy local JSON if the table is empty.
+      // Seed PostgreSQL once from legacy local JSON if the entire table is empty.
       const legacyRules = loadLocalFallback();
       for (const rule of legacyRules) {
-        const id = rule.id || crypto.randomUUID();
         await query(
           `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (id) DO NOTHING`,
           [
-            id,
-            DEFAULT_USER_ID,
-            normalizeText(rule.matchTitle),
-            normalizeText(rule.matchArtist),
-            normalizeText(rule.targetTitle),
-            normalizeText(rule.targetArtist),
-            normalizeText(rule.targetAlbum),
-            normalizeText(rule.targetAlbumArtist),
-            rule.createdAt || new Date().toISOString(),
+            rule.id,
+            rule.userId,
+            rule.matchTitle,
+            rule.matchArtist,
+            rule.targetTitle,
+            rule.targetArtist,
+            rule.targetAlbum,
+            rule.targetAlbumArtist,
+            rule.createdAt,
           ]
         );
       }
 
       const reloaded = await query(
-        `SELECT id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
+        `SELECT id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at
          FROM overrides
-         WHERE user_id = $1
-         ORDER BY created_at DESC`,
-        [DEFAULT_USER_ID]
+         ORDER BY created_at DESC`
       );
-      overridesCache = reloaded.rows.map(mapRowToRule);
+      for (const row of reloaded.rows) {
+        const mapped = mapRowToRule(row);
+        getUserRulesList(mapped.userId).push(mapped);
+      }
     } else {
-      overridesCache = rows.map(mapRowToRule);
+      for (const row of rows) {
+        const mapped = mapRowToRule(row);
+        getUserRulesList(mapped.userId).push(mapped);
+      }
     }
 
-    console.log(`[INFO] Loaded ${overridesCache.length} override rules from PostgreSQL.`);
+    const allLoaded = [];
+    for (const list of overridesByUser.values()) {
+      allLoaded.push(...list);
+    }
+    console.log(
+      `[INFO] Loaded ${allLoaded.length} override rules across ${overridesByUser.size} user(s) from PostgreSQL.`
+    );
+    return allLoaded;
   } catch (err) {
     console.error('[ERROR] Failed to load overrides from PostgreSQL:', err.message);
-    overridesCache = loadLocalFallback();
+    const fallbackRules = loadLocalFallback();
+    for (const rule of fallbackRules) {
+      getUserRulesList(rule.userId).push(rule);
+    }
+    return fallbackRules;
   }
-
-  return overridesCache;
 }
 
-export function getAllOverrides() {
-  return overridesCache;
+export function getAllOverrides(userId = DEFAULT_USER_ID) {
+  return [...getUserRulesList(userId)];
 }
 
-export async function createOverride({
-  matchTitle = '',
-  matchArtist = '',
-  targetTitle = '',
-  targetArtist = '',
-  targetAlbum = '',
-  targetAlbumArtist = '',
-}) {
+export async function createOverride(
+  {
+    matchTitle = '',
+    matchArtist = '',
+    targetTitle = '',
+    targetArtist = '',
+    targetAlbum = '',
+    targetAlbumArtist = '',
+  },
+  userId = DEFAULT_USER_ID
+) {
+  const uid = resolveUserId(userId);
   const newRule = {
     id: crypto.randomUUID(),
+    userId: uid,
     matchTitle: normalizeText(matchTitle),
     matchArtist: normalizeText(matchArtist),
     targetTitle: normalizeText(targetTitle),
@@ -135,10 +179,10 @@ export async function createOverride({
     const { rows } = await query(
       `INSERT INTO overrides (id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
+       RETURNING id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
       [
         newRule.id,
-        DEFAULT_USER_ID,
+        uid,
         newRule.matchTitle,
         newRule.matchArtist,
         newRule.targetTitle,
@@ -149,22 +193,25 @@ export async function createOverride({
       ]
     );
     const saved = mapRowToRule(rows[0]);
-    overridesCache.unshift(saved);
+    getUserRulesList(uid).unshift(saved);
     return saved;
   }
 
-  overridesCache.unshift(newRule);
+  getUserRulesList(uid).unshift(newRule);
   return newRule;
 }
 
 export async function updateOverride(
   id,
-  { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum, targetAlbumArtist }
+  { matchTitle, matchArtist, targetTitle, targetArtist, targetAlbum, targetAlbumArtist },
+  userId = DEFAULT_USER_ID
 ) {
-  const idx = overridesCache.findIndex((item) => item.id === id);
+  const uid = resolveUserId(userId);
+  const userRules = getUserRulesList(uid);
+  const idx = userRules.findIndex((item) => item.id === id);
   if (idx === -1) return null;
 
-  const current = overridesCache[idx];
+  const current = userRules[idx];
   const next = {
     ...current,
     matchTitle: matchTitle !== undefined ? normalizeText(matchTitle) : current.matchTitle,
@@ -190,7 +237,7 @@ export async function updateOverride(
            target_album_artist = $6,
            updated_at = $7
        WHERE id = $8 AND user_id = $9
-       RETURNING id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
+       RETURNING id, user_id, match_title, match_artist, target_title, target_artist, target_album, target_album_artist, created_at, updated_at`,
       [
         next.matchTitle,
         next.matchArtist,
@@ -200,39 +247,43 @@ export async function updateOverride(
         next.targetAlbumArtist,
         next.updatedAt,
         id,
-        DEFAULT_USER_ID,
+        uid,
       ]
     );
     if (rows.length === 0) return null;
     const updated = mapRowToRule(rows[0]);
-    overridesCache[idx] = updated;
+    userRules[idx] = updated;
     return updated;
   }
 
-  overridesCache[idx] = next;
+  userRules[idx] = next;
   return next;
 }
 
-export async function deleteOverride(id) {
-  const initialLen = overridesCache.length;
-  overridesCache = overridesCache.filter((item) => item.id !== id);
-  if (overridesCache.length === initialLen) return false;
+export async function deleteOverride(id, userId = DEFAULT_USER_ID) {
+  const uid = resolveUserId(userId);
+  const userRules = getUserRulesList(uid);
+  const idx = userRules.findIndex((item) => item.id === id);
+  if (idx === -1) return false;
+
+  userRules.splice(idx, 1);
 
   if (isDbEnabled()) {
-    await query(`DELETE FROM overrides WHERE id = $1 AND user_id = $2`, [id, DEFAULT_USER_ID]);
+    await query(`DELETE FROM overrides WHERE id = $1 AND user_id = $2`, [id, uid]);
   }
   return true;
 }
 
 /**
- * Finds the best matching custom override rule for a track.
+ * Finds the best matching custom override rule for a user's track.
  * Prioritizes exact (title + artist) rules over artist-only or title-only wildcard rules.
  * @param {string} originalTitle
  * @param {string} originalArtist
+ * @param {string|number} [userId]
  * @returns {Object|null}
  */
-export function findMatchingOverride(originalTitle, originalArtist) {
-  const rules = getAllOverrides();
+export function findMatchingOverride(originalTitle, originalArtist, userId = DEFAULT_USER_ID) {
+  const rules = getUserRulesList(userId);
   const normTitle = canonicalizeKey(originalTitle);
   const normArtist = canonicalizeKey(originalArtist);
 

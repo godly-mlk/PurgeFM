@@ -1,3 +1,5 @@
+import { encryptSecret, decryptSecret } from './crypto.js';
+
 /**
  * Trims a string value and converts empty/non-string values to null.
  * @param {unknown} val
@@ -7,6 +9,28 @@ export const cleanStr = (val) => {
   val = typeof val === 'string' ? val.trim() || null : null;
   return val;
 };
+
+function safeDecrypt(val, fieldName) {
+  if (!val) return val;
+  try {
+    return decryptSecret(val);
+  } catch (err) {
+    console.error(`[ERROR] Failed to decrypt ${fieldName}:`, err.message);
+    return null;
+  }
+}
+
+function decryptCredentialRow(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    spotify_client_secret: safeDecrypt(row.spotify_client_secret, 'spotify_client_secret'),
+    spotify_access_token: safeDecrypt(row.spotify_access_token, 'spotify_access_token'),
+    spotify_refresh_token: safeDecrypt(row.spotify_refresh_token, 'spotify_refresh_token'),
+    lastfm_shared_secret: safeDecrypt(row.lastfm_shared_secret, 'lastfm_shared_secret'),
+    lastfm_session_key: safeDecrypt(row.lastfm_session_key, 'lastfm_session_key'),
+  };
+}
 
 /**
  * Creates a repository for per-user BYOK API keys and OAuth tokens.
@@ -36,7 +60,7 @@ export function createCredentialsService(db) {
        WHERE user_id = $1`,
       [userId]
     );
-    return rows[0] || null;
+    return decryptCredentialRow(rows[0]);
   }
 
   /**
@@ -55,15 +79,30 @@ export function createCredentialsService(db) {
 
   /**
    * Inserts or partially updates BYOK client credentials while preserving existing secrets when omitted.
+   * Clears stale OAuth tokens if the corresponding app Client ID or API Key changes.
    * @param {string|number} userId
    * @param {Object} [config]
    * @returns {Promise<Object>}
    */
   async function upsertByokConfig(userId, config = {}) {
+    const hasSpotifyIdField =
+      Object.prototype.hasOwnProperty.call(config, 'spotifyClientId') ||
+      Object.prototype.hasOwnProperty.call(config, 'spotify_client_id');
+    const hasLastfmKeyField =
+      Object.prototype.hasOwnProperty.call(config, 'lastfmApiKey') ||
+      Object.prototype.hasOwnProperty.call(config, 'lastfm_api_key');
+
     const spotifyClientId = cleanStr(config.spotifyClientId ?? config.spotify_client_id);
-    const spotifyClientSecret = cleanStr(config.spotifyClientSecret ?? config.spotify_client_secret);
+    const rawSpotifyClientSecret = cleanStr(
+      config.spotifyClientSecret ?? config.spotify_client_secret
+    );
     const lastfmApiKey = cleanStr(config.lastfmApiKey ?? config.lastfm_api_key);
-    const lastfmSharedSecret = cleanStr(config.lastfmSharedSecret ?? config.lastfm_shared_secret);
+    const rawLastfmSharedSecret = cleanStr(
+      config.lastfmSharedSecret ?? config.lastfm_shared_secret
+    );
+
+    const spotifyClientSecret = encryptSecret(rawSpotifyClientSecret);
+    const lastfmSharedSecret = encryptSecret(rawLastfmSharedSecret);
 
     const { rows } = await db.query(
       `INSERT INTO credentials (
@@ -75,10 +114,30 @@ export function createCredentialsService(db) {
        )
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (user_id) DO UPDATE SET
-         spotify_client_id = COALESCE($2, credentials.spotify_client_id),
+         spotify_client_id = CASE WHEN $6::boolean THEN $2 ELSE credentials.spotify_client_id END,
          spotify_client_secret = COALESCE($3, credentials.spotify_client_secret),
-         lastfm_api_key = COALESCE($4, credentials.lastfm_api_key),
+         spotify_access_token = CASE
+           WHEN $6::boolean AND credentials.spotify_client_id IS DISTINCT FROM $2 THEN NULL
+           ELSE credentials.spotify_access_token
+         END,
+         spotify_refresh_token = CASE
+           WHEN $6::boolean AND credentials.spotify_client_id IS DISTINCT FROM $2 THEN NULL
+           ELSE credentials.spotify_refresh_token
+         END,
+         spotify_expires_at = CASE
+           WHEN $6::boolean AND credentials.spotify_client_id IS DISTINCT FROM $2 THEN NULL
+           ELSE credentials.spotify_expires_at
+         END,
+         lastfm_api_key = CASE WHEN $7::boolean THEN $4 ELSE credentials.lastfm_api_key END,
          lastfm_shared_secret = COALESCE($5, credentials.lastfm_shared_secret),
+         lastfm_session_key = CASE
+           WHEN $7::boolean AND credentials.lastfm_api_key IS DISTINCT FROM $4 THEN NULL
+           ELSE credentials.lastfm_session_key
+         END,
+         lastfm_username = CASE
+           WHEN $7::boolean AND credentials.lastfm_api_key IS DISTINCT FROM $4 THEN NULL
+           ELSE credentials.lastfm_username
+         END,
          updated_at = NOW()
        RETURNING
          user_id,
@@ -86,7 +145,15 @@ export function createCredentialsService(db) {
          lastfm_api_key,
          lastfm_username,
          updated_at`,
-      [userId, spotifyClientId, spotifyClientSecret, lastfmApiKey, lastfmSharedSecret]
+      [
+        userId,
+        spotifyClientId,
+        spotifyClientSecret,
+        lastfmApiKey,
+        lastfmSharedSecret,
+        hasSpotifyIdField,
+        hasLastfmKeyField,
+      ]
     );
     return rows[0];
   }
@@ -98,11 +165,16 @@ export function createCredentialsService(db) {
    * @returns {Promise<Object>}
    */
   async function saveSpotifyTokens(userId, tokens = {}) {
-    const accessToken = cleanStr(tokens.access_token);
-    const refreshToken = cleanStr(tokens.refresh_token);
-    const expiresInSec = Number(tokens.expires_in || 3600);
-    const expiresAt = accessToken
-      ? new Date(Date.now() + Math.max(expiresInSec, 0) * 1000).toISOString()
+    const rawAccessToken = cleanStr(tokens.access_token);
+    const rawRefreshToken = cleanStr(tokens.refresh_token);
+    const accessToken = encryptSecret(rawAccessToken);
+    const refreshToken = encryptSecret(rawRefreshToken);
+
+    const parsedExpiresIn = Number(tokens.expires_in);
+    const expiresInSec = Number.isFinite(parsedExpiresIn) && parsedExpiresIn > 0 ? parsedExpiresIn : 3600;
+    const bufferedSec = Math.max(expiresInSec - 30, 0);
+    const expiresAt = rawAccessToken
+      ? new Date(Date.now() + bufferedSec * 1000).toISOString()
       : null;
 
     const { rows } = await db.query(
@@ -131,7 +203,8 @@ export function createCredentialsService(db) {
    * @returns {Promise<Object>}
    */
   async function saveLastFmSession(userId, session = {}) {
-    const sessionKey = cleanStr(session.key);
+    const rawSessionKey = cleanStr(session.key);
+    const sessionKey = encryptSecret(rawSessionKey);
     const username = cleanStr(session.name);
 
     const { rows } = await db.query(
@@ -151,6 +224,37 @@ export function createCredentialsService(db) {
     return rows[0];
   }
 
+  /**
+   * Clears stored Spotify OAuth tokens for a user while keeping their BYOK app keys.
+   * @param {string|number} userId
+   */
+  async function disconnectSpotify(userId) {
+    await db.query(
+      `UPDATE credentials
+       SET spotify_access_token = NULL,
+           spotify_refresh_token = NULL,
+           spotify_expires_at = NULL,
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId]
+    );
+  }
+
+  /**
+   * Clears stored Last.fm session credentials for a user while keeping their BYOK API keys.
+   * @param {string|number} userId
+   */
+  async function disconnectLastFm(userId) {
+    await db.query(
+      `UPDATE credentials
+       SET lastfm_session_key = NULL,
+           lastfm_username = NULL,
+           updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId]
+    );
+  }
+
   return {
     getByUserId,
     getConnectedUserIds,
@@ -158,6 +262,8 @@ export function createCredentialsService(db) {
     upsertByUserId: upsertByokConfig,
     saveSpotifyTokens,
     saveLastFmSession,
+    disconnectSpotify,
+    disconnectLastFm,
   };
 }
 

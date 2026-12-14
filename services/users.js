@@ -3,6 +3,8 @@ import { promisify } from 'node:util';
 import { cleanStr } from './credentials.js';
 
 const scryptAsync = promisify(crypto.scrypt);
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
 
 async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -26,20 +28,26 @@ async function verifyPassword(password, storedHash) {
 export function createUsersService(db) {
   return {
     async createUser({ username, displayName, password }) {
-      const cleanUsername = cleanStr(username) || '';
+      const cleanUsername = (cleanStr(username) || '').toLowerCase();
       const cleanDisplayName = cleanStr(displayName) || cleanUsername;
       const rawPassword = typeof password === 'string' ? password : '';
 
-      // Enforce non-empty credentials and minimum length before touching the database.
-      if (!cleanUsername || rawPassword.length < 8) {
-        const err = new Error('username and password (at least 8 characters) are required');
+      // Enforce non-empty credentials and length bounds before touching the database.
+      if (
+        !cleanUsername ||
+        rawPassword.length < MIN_PASSWORD_LENGTH ||
+        rawPassword.length > MAX_PASSWORD_LENGTH
+      ) {
+        const err = new Error(
+          `username and password (${MIN_PASSWORD_LENGTH}-${MAX_PASSWORD_LENGTH} characters) are required`
+        );
         err.statusCode = 400;
         throw err;
       }
 
       // Check explicitly so duplicate usernames return a clean conflict error instead of a raw DB error.
       const existing = await db.query(
-        `SELECT id FROM users WHERE username = $1`,
+        `SELECT id FROM users WHERE LOWER(username) = $1`,
         [cleanUsername]
       );
       if (existing.rows.length > 0) {
@@ -49,36 +57,51 @@ export function createUsersService(db) {
       }
 
       const passwordHash = await hashPassword(rawPassword);
-      // Keep polling toggle state in the UI rather than persisting a fixed initial DB flag.
-      const { rows } = await db.query(
-        `INSERT INTO users (username, display_name, password_hash)
-         VALUES ($1, $2, $3)
-         RETURNING id, username, display_name, created_at`,
-        [cleanUsername, cleanDisplayName, passwordHash]
-      );
 
-      return {
-        user: rows[0],
-        // Surface key setup, duplicate-scrobble prevention, and free Pro-like normalization right at signup.
-        notices: [
-          'Disable native Spotify scrobbling to avoid duplicate scrobbles.',
-          'Leave BYOK keys/sessions as null until configured; scrobbling stays paused until connected.',
-          'Last.fm Pro-style normalization and overrides are available for free in this app.',
-        ],
-      };
+      try {
+        // Keep polling toggle state in the UI rather than persisting a fixed initial DB flag.
+        const { rows } = await db.query(
+          `INSERT INTO users (username, display_name, password_hash)
+           VALUES ($1, $2, $3)
+           RETURNING id, username, display_name, created_at`,
+          [cleanUsername, cleanDisplayName, passwordHash]
+        );
+
+        return {
+          user: rows[0],
+          // Surface key setup, duplicate-scrobble prevention, and free Pro-like normalization right at signup.
+          notices: [
+            'Disable native Spotify scrobbling to avoid duplicate scrobbles.',
+            'Leave BYOK keys/sessions as null until configured; scrobbling stays paused until connected.',
+            'Last.fm Pro-style normalization and overrides are available for free in this app.',
+          ],
+        };
+      } catch (err) {
+        if (err?.code === '23505') {
+          const conflictErr = new Error('Username already exists');
+          conflictErr.statusCode = 409;
+          throw conflictErr;
+        }
+        throw err;
+      }
     },
 
     // Return only safe account fields after login so session payloads stay minimal.
     async verifyCredentials({ username, password }) {
-      const cleanUsername = cleanStr(username) || '';
-      if (!cleanUsername || typeof password !== 'string' || !password) {
+      const cleanUsername = (cleanStr(username) || '').toLowerCase();
+      if (
+        !cleanUsername ||
+        typeof password !== 'string' ||
+        !password ||
+        password.length > MAX_PASSWORD_LENGTH
+      ) {
         return null;
       }
 
       const { rows } = await db.query(
         `SELECT id, username, display_name, password_hash
          FROM users
-         WHERE username = $1`,
+         WHERE LOWER(username) = $1`,
         [cleanUsername]
       );
 

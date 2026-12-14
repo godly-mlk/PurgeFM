@@ -9,6 +9,7 @@ import {
 } from './scrobbleHistory.js';
 
 export const DEFAULT_USER_ID = 'default';
+const LOCK_RELEASE_DELAY_MS = 30000;
 const userStates = new Map();
 const normKey = (val) => (cleanStr(val) || '').toLowerCase();
 
@@ -25,6 +26,7 @@ function createUserState(userId) {
     isPolling: false,
     isInitialBootPoll: true,
     historyLoaded: false,
+    bootstrapPromise: null,
     lastCommittedScrobble: null,
     latestNowPlaying: { isPlaying: false },
     scrobbleHistory: [],
@@ -56,7 +58,7 @@ export function getDashboardState(userId = DEFAULT_USER_ID, lastfmUsername = nul
   return {
     serverStatus: 'running',
     pollIntervalSec: 10,
-    lastfmUsername: cleanStr(lastfmUsername) || cleanStr(process.env.LASTFM_USERNAME) || 'NSWER4',
+    lastfmUsername: cleanStr(lastfmUsername) || cleanStr(process.env.LASTFM_USERNAME) || null,
     nowPlaying: state.latestNowPlaying,
     history: state.scrobbleHistory,
   };
@@ -82,29 +84,41 @@ export async function syncScrobblesWithLastFm(userId = DEFAULT_USER_ID, creds = 
 export async function bootstrapUserHistory(userId, creds) {
   const state = getUserState(userId);
   if (state.historyLoaded) return;
-  state.historyLoaded = true;
+  if (state.bootstrapPromise) return state.bootstrapPromise;
 
-  const dbHistory = await loadScrobblesFromDb(userId);
-  if (dbHistory.length > 0) {
-    state.scrobbleHistory.push(...dbHistory.slice(0, MAX_HISTORY));
-    console.log(
-      `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from PostgreSQL (user=${userId})`
-    );
-    await syncScrobblesWithLastFm(userId, creds);
-    return;
-  }
-
-  try {
-    const initialTracks = await getRecentScrobbles(MAX_HISTORY, creds);
-    if (initialTracks.length > 0) {
-      state.scrobbleHistory.push(...initialTracks.slice(0, MAX_HISTORY));
+  state.bootstrapPromise = (async () => {
+    const dbHistory = await loadScrobblesFromDb(userId);
+    if (dbHistory.length > 0) {
+      state.scrobbleHistory.splice(0, state.scrobbleHistory.length, ...dbHistory.slice(0, MAX_HISTORY));
       console.log(
-        `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from Last.fm (user=${userId})`
+        `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from PostgreSQL (user=${userId})`
       );
+      await syncScrobblesWithLastFm(userId, creds);
+      state.historyLoaded = true;
+      return;
     }
-  } catch (err) {
-    console.warn(`[WARN] Failed to load initial Last.fm history (user=${userId}):`, err.message);
-  }
+
+    try {
+      const initialTracks = await getRecentScrobbles(MAX_HISTORY, creds);
+      if (initialTracks.length > 0) {
+        state.scrobbleHistory.splice(
+          0,
+          state.scrobbleHistory.length,
+          ...initialTracks.slice(0, MAX_HISTORY)
+        );
+        console.log(
+          `[INFO] Loaded ${state.scrobbleHistory.length} recent scrobbles from Last.fm (user=${userId})`
+        );
+      }
+    } catch (err) {
+      console.warn(`[WARN] Failed to load initial Last.fm history (user=${userId}):`, err.message);
+    } finally {
+      state.historyLoaded = true;
+      state.bootstrapPromise = null;
+    }
+  })();
+
+  return state.bootstrapPromise;
 }
 
 /**
@@ -189,11 +203,11 @@ export async function finalizeActiveSession(userId, creds, session) {
   if (state.finalizingKeys.has(lockKey)) return;
 
   state.finalizingKeys.add(lockKey);
-  session.finalized = true;
 
   try {
     const scrobbleThresholdSec = Math.min(session.durationSec * 0.5, 240);
     if (session.durationSec < 30 || session.maxProgressSec < scrobbleThresholdSec) {
+      session.finalized = true;
       console.log(
         `[SKIPPED] [user=${userId}] ${session.finalArtist} - ${session.finalTitle} (${Math.floor(
           session.maxProgressSec
@@ -203,6 +217,7 @@ export async function finalizeActiveSession(userId, creds, session) {
     }
 
     if (isDuplicateOfLatestScrobble(state, session)) {
+      session.finalized = true;
       console.log(
         `[DUPLICATE GUARD] [user=${userId}] Ignored duplicate scrobble within ${Math.round(
           getGuardWindowSec(session)
@@ -223,10 +238,14 @@ export async function finalizeActiveSession(userId, creds, session) {
       creds
     );
 
-    if (scrobbleResult?.deduped) {
-      console.log(
-        `[COOLDOWN DEDUPED] [user=${userId}] Skipped burst scrobble for ${session.finalArtist} - ${session.finalTitle}`
-      );
+    session.finalized = true;
+
+    if (!scrobbleResult?.accepted) {
+      if (scrobbleResult?.deduped) {
+        console.log(
+          `[COOLDOWN DEDUPED] [user=${userId}] Skipped burst scrobble for ${session.finalArtist} - ${session.finalTitle}`
+        );
+      }
       return;
     }
 
@@ -251,7 +270,9 @@ export async function finalizeActiveSession(userId, creds, session) {
   } catch (err) {
     console.error(`[ERROR] Failed to finalize scrobble for user ${userId}:`, err.message);
   } finally {
-    state.finalizingKeys.delete(lockKey);
+    setTimeout(() => {
+      state.finalizingKeys.delete(lockKey);
+    }, LOCK_RELEASE_DELAY_MS).unref?.();
   }
 }
 

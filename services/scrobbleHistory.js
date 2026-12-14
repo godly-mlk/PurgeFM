@@ -9,6 +9,11 @@ export const MAX_HISTORY = 100;
 const normKey = (val) => (cleanStr(val) || '').toLowerCase();
 const trackKey = (artist, title) => `${normKey(artist)}::${normKey(title)}`;
 
+function toEpochMs(isoOrDate) {
+  const ms = new Date(isoOrDate).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 /**
  * Inserts a committed scrobble into PostgreSQL and trims rows beyond MAX_HISTORY per user.
  * @param {Object} entry
@@ -64,27 +69,33 @@ export async function saveScrobbleToDb(entry, userId) {
 export async function loadScrobblesFromDb(userId) {
   if (!isDbEnabled()) return [];
   try {
+    const uid = String(userId);
     const { rows } = await query(
       `SELECT id, track_id, original_title, normalized_title, original_artist, artist, album, album_art, scrobbled_at
        FROM scrobbles
        WHERE user_id = $1
        ORDER BY scrobbled_at DESC, id DESC
        LIMIT $2`,
-      [String(userId), MAX_HISTORY]
+      [uid, MAX_HISTORY]
     );
     return rows.map((r) => {
-      const inferred = inferOriginalFromOverrides(r.normalized_title, r.artist, r.album || '');
-      const hasChanged =
-        (r.original_title && r.original_title !== r.normalized_title) ||
-        (r.original_artist && r.original_artist !== r.artist);
-      const isPurged = Boolean(inferred && hasChanged);
+      const inferred = inferOriginalFromOverrides(
+        r.normalized_title,
+        r.artist,
+        r.album || '',
+        uid
+      );
+      const origTitle = r.original_title || inferred?.originalTitle || r.normalized_title;
+      const origArtist = r.original_artist || inferred?.originalArtist || r.artist;
+      const hasChanged = origTitle !== r.normalized_title || origArtist !== r.artist;
+      const isPurged = Boolean(inferred || hasChanged);
 
       return {
         dbId: r.id,
         trackId: cleanStr(r.track_id),
-        originalTitle: r.original_title,
+        originalTitle: origTitle,
         normalizedTitle: r.normalized_title,
-        originalArtist: r.original_artist || r.artist,
+        originalArtist: origArtist,
         artist: r.artist,
         album: cleanStr(r.album) || '',
         albumArt: cleanStr(r.album_art),
@@ -155,16 +166,18 @@ function isSameTrackAndTime(a, b, windowMs = LOCAL_GRACE_WINDOW_MS) {
  * Builds a merged history entry from a remote Last.fm track, preserving DB-persisted metadata.
  * @param {Object} item - Last.fm recent track
  * @param {Object|undefined} matchedPrev - Matching in-memory/DB entry
+ * @param {string|number} userId
  * @returns {Object}
  */
-function buildMergedEntry(item, matchedPrev) {
+function buildMergedEntry(item, matchedPrev, userId) {
   const normTitle = cleanStr(item.normalizedTitle) || cleanStr(item.originalTitle) || '';
   const normArtist = cleanStr(item.artist) || '';
   const normAlbum = cleanStr(item.album) || '';
   const inferred = inferOriginalFromOverrides(
     normTitle,
     normArtist,
-    normAlbum || matchedPrev?.album || ''
+    normAlbum || matchedPrev?.album || '',
+    String(userId)
   );
 
   const originalTitle =
@@ -180,7 +193,7 @@ function buildMergedEntry(item, matchedPrev) {
   const isPurged =
     typeof matchedPrev?.isPurged === 'boolean'
       ? matchedPrev.isPurged
-      : Boolean(inferred && hasChanged);
+      : Boolean(inferred || hasChanged);
 
   return {
     dbId: matchedPrev?.dbId ?? null,
@@ -207,6 +220,13 @@ function buildMergedEntry(item, matchedPrev) {
  */
 export async function mergeLastFmHistory(state, userId, creds = {}) {
   try {
+    if (state.scrobbleHistory.length === 0 && isDbEnabled()) {
+      const dbRows = await loadScrobblesFromDb(userId);
+      if (dbRows.length > 0) {
+        state.scrobbleHistory.push(...dbRows);
+      }
+    }
+
     const lfmRecent = await getRecentScrobbles(MAX_HISTORY, creds);
     if (!Array.isArray(lfmRecent)) return { synced: false, total: state.scrobbleHistory.length };
 
@@ -221,8 +241,8 @@ export async function mergeLastFmHistory(state, userId, creds = {}) {
     const syncedList = [];
     for (const item of lfmRecent.slice(0, MAX_HISTORY)) {
       const key = trackKey(item.artist, item.normalizedTitle || item.originalTitle);
-      const candidate = buildMergedEntry(item, prevByKey.get(key));
-      if (!isSameTrackAndTime(syncedList[syncedList.length - 1], candidate)) {
+      const candidate = buildMergedEntry(item, prevByKey.get(key), userId);
+      if (!syncedList.some((existing) => isSameTrackAndTime(existing, candidate))) {
         syncedList.push(candidate);
       }
     }
@@ -237,7 +257,7 @@ export async function mergeLastFmHistory(state, userId, creds = {}) {
     });
 
     const merged = [...preservedLocalEntries, ...syncedList]
-      .sort((a, b) => new Date(b.scrobbledAt).getTime() - new Date(a.scrobbledAt).getTime())
+      .sort((a, b) => toEpochMs(b.scrobbledAt) - toEpochMs(a.scrobbledAt))
       .slice(0, MAX_HISTORY);
 
     state.scrobbleHistory.length = 0;

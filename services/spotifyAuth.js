@@ -26,6 +26,19 @@ function resolveSpotifyClientPair(creds = {}) {
 }
 
 /**
+ * Resolves Spotify client ID only (used when building the authorization redirect URL).
+ * @param {Object} [creds]
+ * @returns {string}
+ */
+function resolveSpotifyClientId(creds = {}) {
+  const clientId = cleanStr(creds.spotify_client_id) || cleanStr(process.env.SPOTIFY_CLIENT_ID);
+  if (!clientId) {
+    throw new Error('Spotify client ID is missing.');
+  }
+  return clientId;
+}
+
+/**
  * Builds the Base64 Basic authorization header for Spotify token endpoints.
  * @param {Object} [creds]
  * @returns {string}
@@ -56,10 +69,11 @@ function requestToken(body, creds = {}) {
 /**
  * Generates the Spotify OAuth 2.0 authorization URL for a user's BYOK client ID.
  * @param {Object} [creds]
+ * @param {string} [state]
  * @returns {string}
  */
-export function getSpotifyAuthUrl(creds = {}) {
-  const { clientId } = resolveSpotifyClientPair(creds);
+export function getSpotifyAuthUrl(creds = {}, state = '') {
+  const clientId = resolveSpotifyClientId(creds);
   const scope = [
     'user-read-currently-playing',
     'user-read-playback-state',
@@ -73,6 +87,11 @@ export function getSpotifyAuthUrl(creds = {}) {
     scope,
     redirect_uri: process.env.SPOTIFY_REDIRECT_URI,
   });
+
+  const safeState = cleanStr(state);
+  if (safeState) {
+    params.set('state', safeState);
+  }
 
   return `https://accounts.spotify.com/authorize?${params.toString()}`;
 }
@@ -177,33 +196,49 @@ export async function refreshAccessToken(creds = {}, credentialsService = null, 
 
 /**
  * Retrieves a shared app-level Client Credentials token for public US catalog lookups.
+ * @param {Object} [creds]
  * @returns {Promise<string|null>}
  */
-export async function getClientCredentialsToken() {
+export async function getClientCredentialsToken(creds = {}) {
+  const useCustomCreds = Boolean(
+    cleanStr(creds?.spotify_client_id) && cleanStr(creds?.spotify_client_secret)
+  );
+
   if (
+    !useCustomCreds &&
     cachedClientAccessToken &&
     Date.now() < cachedClientTokenExpiresAtMs - TOKEN_REFRESH_BUFFER_MS
   ) {
     return cachedClientAccessToken;
   }
 
-  if (inFlightClientTokenPromise) {
+  if (!useCustomCreds && inFlightClientTokenPromise) {
     return inFlightClientTokenPromise;
   }
 
-  inFlightClientTokenPromise = (async () => {
-    const tokenRes = await requestToken({ grant_type: 'client_credentials' });
+  const fetchToken = async () => {
+    try {
+      const tokenRes = await requestToken({ grant_type: 'client_credentials' }, creds);
+      if (!tokenRes.ok) return null;
+      const data = await tokenRes.json();
+      if (!data.access_token) return null;
 
-    if (!tokenRes.ok) return null;
-    const data = await tokenRes.json();
-    if (!data.access_token) return null;
+      const expiresInSec = Number(data.expires_in || 3600);
+      if (!useCustomCreds) {
+        cachedClientAccessToken = data.access_token;
+        cachedClientTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
+      }
+      return data.access_token;
+    } catch {
+      return null;
+    }
+  };
 
-    const expiresInSec = Number(data.expires_in || 3600);
-    cachedClientAccessToken = data.access_token;
-    cachedClientTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
-    return cachedClientAccessToken;
-  })();
+  if (useCustomCreds) {
+    return fetchToken();
+  }
 
+  inFlightClientTokenPromise = fetchToken();
   try {
     return await inFlightClientTokenPromise;
   } finally {

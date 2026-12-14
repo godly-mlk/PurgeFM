@@ -35,13 +35,13 @@ async function resolveUserCredentials(userId, credentialsService) {
 }
 
 /**
- * Evaluates whether a track was purged via a matched custom rule with actual metadata changes.
+ * Evaluates whether a track's metadata changed after normalization or custom override rules.
  * @param {Object} track - Raw Spotify track
  * @param {Object} normalized - Normalized track fields
  * @returns {boolean}
  */
 function computeIsPurged(track, normalized) {
-  if (!normalized?.overridden) return false;
+  if (!normalized) return false;
   const origAlbum = cleanStr(track.album) || '';
   return (
     normalized.finalTitle !== track.localizedTitle ||
@@ -59,6 +59,9 @@ function computeIsPurged(track, normalized) {
 function buildNowPlaying(track, normalized) {
   const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt, overridden } =
     normalized;
+  const progressMs = Math.max(0, Number(track.progressMs) || 0);
+  const durationMs = Math.max(0, Number(track.durationMs) || 0);
+
   return {
     isPlaying: true,
     overridden: Boolean(overridden),
@@ -72,8 +75,8 @@ function buildNowPlaying(track, normalized) {
     normalizedAlbum: finalAlbum,
     albumArtist: finalAlbumArtist,
     album: finalAlbum,
-    progressMs: track.progressMs,
-    durationMs: track.durationMs,
+    progressMs,
+    durationMs,
     fetchedAtMs: Date.now(),
   };
 }
@@ -88,7 +91,10 @@ function buildNowPlaying(track, normalized) {
 function createSession(track, normalized, trackKey) {
   const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt, overridden } =
     normalized;
-  const progressSec = (track.progressMs || 0) / 1000;
+  const progressMs = Math.max(0, Number(track.progressMs) || 0);
+  const durationMs = Math.max(0, Number(track.durationMs) || 0);
+  const progressSec = progressMs / 1000;
+
   return {
     trackKey,
     trackId: cleanStr(track.trackId),
@@ -101,9 +107,9 @@ function createSession(track, normalized, trackKey) {
     finalAlbumArt,
     overridden: Boolean(overridden),
     isPurged: computeIsPurged(track, normalized),
-    durationSec: (track.durationMs || 0) / 1000,
+    durationSec: durationMs / 1000,
     maxProgressSec: progressSec,
-    startedAtSec: Math.floor((Date.now() - (track.progressMs || 0)) / 1000),
+    startedAtSec: Math.floor((Date.now() - progressMs) / 1000),
     finalized: false,
   };
 }
@@ -169,8 +175,8 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
     const trackKey =
       cleanStr(track.trackId) ||
       `${(cleanStr(track.localizedArtist) || '').toLowerCase()}::${(cleanStr(track.localizedTitle) || '').toLowerCase()}`;
-    const durationSec = (track.durationMs || 0) / 1000;
-    const progressSec = (track.progressMs || 0) / 1000;
+    const durationSec = Math.max(0, Number(track.durationMs) || 0) / 1000;
+    const progressSec = Math.max(0, Number(track.progressMs) || 0) / 1000;
 
     const isDifferentTrack = state.activeSession && state.activeSession.trackKey !== trackKey;
     const isLoopReplayed =
@@ -227,34 +233,43 @@ export async function startScrobblePoller(
   intervalMs = 10000,
   { userId = null, credentialsService = null } = {}
 ) {
+  let isRunningCycle = false;
+
   const runCycle = async () => {
-    if (userId) {
-      const creds = await resolveUserCredentials(userId, credentialsService);
-      await bootstrapUserHistory(userId, creds);
-      await pollUserPlayback(userId, credentialsService);
-      return;
-    }
+    if (isRunningCycle) return;
+    isRunningCycle = true;
 
-    let targetUserIds = [];
-    if (isDbEnabled() && typeof credentialsService?.getConnectedUserIds === 'function') {
-      try {
-        targetUserIds = await credentialsService.getConnectedUserIds();
-      } catch (err) {
-        console.error('[ERROR] Failed to fetch connected user IDs:', err.message);
+    try {
+      if (userId) {
+        const creds = await resolveUserCredentials(userId, credentialsService);
+        await bootstrapUserHistory(userId, creds);
+        await pollUserPlayback(userId, credentialsService);
+        return;
       }
-    }
 
-    if (targetUserIds.length === 0 && cleanStr(process.env.SPOTIFY_REFRESH_TOKEN)) {
-      targetUserIds = [DEFAULT_USER_ID];
-    }
+      let targetUserIds = [];
+      if (isDbEnabled() && typeof credentialsService?.getConnectedUserIds === 'function') {
+        try {
+          targetUserIds = await credentialsService.getConnectedUserIds();
+        } catch (err) {
+          console.error('[ERROR] Failed to fetch connected user IDs:', err.message);
+        }
+      }
 
-    await Promise.allSettled(
-      targetUserIds.map(async (uid) => {
-        const creds = await resolveUserCredentials(uid, credentialsService);
-        await bootstrapUserHistory(uid, creds);
-        await pollUserPlayback(uid, credentialsService);
-      })
-    );
+      if (targetUserIds.length === 0 && cleanStr(process.env.SPOTIFY_REFRESH_TOKEN)) {
+        targetUserIds = [DEFAULT_USER_ID];
+      }
+
+      await Promise.allSettled(
+        targetUserIds.map(async (uid) => {
+          const creds = await resolveUserCredentials(uid, credentialsService);
+          await bootstrapUserHistory(uid, creds);
+          await pollUserPlayback(uid, credentialsService);
+        })
+      );
+    } finally {
+      isRunningCycle = false;
+    }
   };
 
   console.log(
@@ -262,5 +277,9 @@ export async function startScrobblePoller(
   );
 
   await runCycle();
-  return setInterval(runCycle, intervalMs);
+  return setInterval(() => {
+    runCycle().catch((err) => {
+      console.error('[ERROR] Unhandled scrobbler interval error:', err.message);
+    });
+  }, intervalMs);
 }

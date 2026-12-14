@@ -10,10 +10,21 @@ import { cleanStr } from './credentials.js';
 // Absolute art URL from Last.fm's placeholder cover; treated as "unknown".
 const LASTFM_PLACEHOLDER_MARKER = '2a96cbd8b46e442fc41c2b86b821562f';
 const KOREAN_RANGE = /[가-힣]/;
+const ART_LOOKUP_TIMEOUT_MS = 6000;
+const MAX_ART_CACHE_ENTRIES = 500;
 const albumArtCache = new Map();
 
 const hasKorean = (value) => KOREAN_RANGE.test(value || '');
 const artCacheKey = (artist, album) => `${(artist || '').toLowerCase()}::${album.toLowerCase()}`;
+
+function setBoundedArtCache(key, value) {
+  if (!value) return; // Avoid permanently caching transient lookup misses
+  if (albumArtCache.size >= MAX_ART_CACHE_ENTRIES) {
+    const oldestKey = albumArtCache.keys().next().value;
+    if (oldestKey !== undefined) albumArtCache.delete(oldestKey);
+  }
+  albumArtCache.set(key, value);
+}
 
 /**
  * Picks the best available image URL from a Last.fm album.getinfo image array.
@@ -42,7 +53,7 @@ async function lookupLastFmAlbumArt(artist, album, apiKey) {
     const url = `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=${encodeURIComponent(
       apiKey
     )}&artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}&format=json`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(ART_LOOKUP_TIMEOUT_MS) });
     if (!res.ok) return null;
     const data = await res.json();
     return pickLastFmImage(data?.album?.image) || null;
@@ -64,7 +75,7 @@ async function lookupItunesAlbumArt(artist, album) {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
       term
     )}&entity=album&limit=1`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(ART_LOOKUP_TIMEOUT_MS) });
     if (!res.ok) return null;
     const data = await res.json();
     const rawArt = data?.results?.[0]?.artworkUrl100;
@@ -94,7 +105,7 @@ async function resolveOverrideAlbumArt(artist, album, apiKey = null) {
     (await lookupLastFmAlbumArt(safeArtist, safeAlbum, resolvedApiKey)) ||
     (await lookupItunesAlbumArt(safeArtist, safeAlbum));
 
-  albumArtCache.set(cacheKey, coverUrl);
+  setBoundedArtCache(cacheKey, coverUrl);
   return coverUrl;
 }
 
@@ -176,6 +187,7 @@ function resolveAlbum(track, explicitAlbum, mbMetadata) {
  * @returns {Promise<Object|null>}
  */
 async function loadMusicBrainzFallback(track, explicit) {
+  if (!track?.isrc) return null;
   const needsLookup =
     (!explicit.title && hasKorean(track.localizedTitle)) ||
     (!explicit.artist && hasKorean(track.localizedArtist)) ||
@@ -191,10 +203,11 @@ async function loadMusicBrainzFallback(track, explicit) {
 }
 
 /**
- * Normalizes a Spotify track's title, artist, album, and cover art using custom rules,
+ * Normalizes a Spotify track's title, artist, album, and cover art using per-user custom rules,
  * bilingual regex extraction, MusicBrainz ISRC lookup, and US Spotify catalog fallback.
  * @param {Object} track - Raw Spotify playback track payload
- * @param {Object} [creds] - Per-user credentials object
+ * @param {Object} [creds] - Per-user credentials object (contains user_id)
+ * @param {string|number|null} [userId] - Explicit user ID override
  * @returns {Promise<{
  *   finalTitle: string,
  *   finalArtist: string,
@@ -205,8 +218,13 @@ async function loadMusicBrainzFallback(track, explicit) {
  *   overridden: boolean
  * }>}
  */
-export async function resolveNormalizedTrack(track, creds = {}) {
-  const matchedRule = findMatchingOverride(track.localizedTitle, track.localizedArtist);
+export async function resolveNormalizedTrack(track, creds = {}, userId = null) {
+  const resolvedUserId = userId ?? creds?.user_id;
+  const matchedRule = findMatchingOverride(
+    track.localizedTitle,
+    track.localizedArtist,
+    resolvedUserId
+  );
   const explicit = {
     title: cleanStr(matchedRule?.targetTitle),
     artist: cleanStr(matchedRule?.targetArtist),
@@ -242,27 +260,28 @@ export async function resolveNormalizedTrack(track, creds = {}) {
 }
 
 /**
- * Reverse-maps normalized Last.fm metadata back to original Spotify titles/artists via custom rules.
+ * Reverse-maps normalized Last.fm metadata back to original Spotify titles/artists via user custom rules.
  * @param {string} normTitle
  * @param {string} normArtist
  * @param {string} normAlbum
+ * @param {string|number|null} [userId]
  * @returns {{ originalTitle: string, originalArtist: string }|null}
  */
-export function inferOriginalFromOverrides(normTitle, normArtist, normAlbum) {
+export function inferOriginalFromOverrides(normTitle, normArtist, normAlbum, userId = null) {
   const tKey = (cleanStr(normTitle) || '').toLowerCase();
   const aKey = (cleanStr(normArtist) || '').toLowerCase();
   const alKey = (cleanStr(normAlbum) || '').toLowerCase();
 
-  const matched = getAllOverrides().find((rule) => {
+  const matched = getAllOverrides(userId).find((rule) => {
     const targetTitle = (cleanStr(rule.targetTitle) || '').toLowerCase();
     const targetArtist = (cleanStr(rule.targetArtist) || '').toLowerCase();
     const targetAlbum = (cleanStr(rule.targetAlbum) || '').toLowerCase();
 
-    return (
-      (targetTitle && targetTitle === tKey) ||
-      (targetArtist && targetArtist === aKey) ||
-      (targetAlbum && targetAlbum === alKey)
-    );
+    if (!targetTitle && !targetArtist && !targetAlbum) return false;
+    if (targetTitle && targetTitle !== tKey) return false;
+    if (targetArtist && targetArtist !== aKey) return false;
+    if (targetAlbum && targetAlbum !== alKey) return false;
+    return true;
   });
 
   if (!matched) return null;
