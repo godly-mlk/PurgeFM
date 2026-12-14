@@ -88,8 +88,26 @@ body {
 
 .anon-mask-svg {
   display: block;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.35));
+  border-radius: 999px;
+  filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.28));
+}
+
+.hero-cover-placeholder .anon-mask-svg {
+  width: 44px;
+  height: 44px;
+}
+
+.cover-thumb .anon-mask-svg {
+  width: 26px;
+  height: 26px;
+}
+
+.playlist-cover .anon-mask-svg {
+  width: 24px;
+  height: 24px;
 }
 
 .nav-link-custom {
@@ -268,8 +286,12 @@ body {
 }
 
 .hero-cover-placeholder {
-  color: var(--text-muted);
-  opacity: 0.75;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.12), rgba(5, 8, 12, 0.75));
 }
 
 .deck-pill {

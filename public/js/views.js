@@ -25,6 +25,16 @@ function sanitizeImageUrl(rawUrl) {
   }
 }
 
+function renderFallbackMask(extraClass = '', sizePx = 26) {
+  return `
+    <span
+      class="d-inline-flex align-items-center justify-content-center ${extraClass}"
+      style="width: ${sizePx}px; height: ${sizePx}px; border-radius: 999px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(148, 197, 233, 0.16);"
+      aria-hidden="true"
+    >${GUY_FAWKES_SVG}</span>
+  `;
+}
+
 function isHistoryItemPurged(item) {
   if (!item) return false;
   if (typeof item.isPurged === 'boolean') return item.isPurged;
@@ -108,7 +118,7 @@ export function renderTrackRow({
   const safeArt = sanitizeImageUrl(albumArt);
   const coverHtml = safeArt
     ? `<img src="${escapeHtml(safeArt)}" class="cover-thumb" alt="" />`
-    : `<div class="cover-thumb d-inline-flex align-items-center justify-content-center opacity-50" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+    : `<div class="cover-thumb d-inline-flex align-items-center justify-content-center">${renderFallbackMask('', 28)}</div>`;
 
   return `
     <div class="track-row">
@@ -196,7 +206,7 @@ export function renderDashboard(data) {
         : store.currentView === 'purged'
           ? 'No custom-rule purged tracks yet. Tracks modified by a Custom Rule appear here.'
           : 'No scrobbles yet. Tracks appear here automatically once you listen past 50% and finish or skip.';
-    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>${escapeHtml(emptyMsg)}</div></div>`;
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center">${renderFallbackMask('', 34)}</div><div>${escapeHtml(emptyMsg)}</div></div>`;
     return;
   }
 
@@ -272,7 +282,7 @@ export function renderPlaylistsSidebar() {
       const safeCover = sanitizeImageUrl(pl.image);
       const coverHtml = safeCover
         ? `<img src="${escapeHtml(safeCover)}" class="playlist-cover" alt="" />`
-        : `<div class="playlist-cover d-inline-flex align-items-center justify-content-center opacity-25" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+        : `<div class="playlist-cover d-inline-flex align-items-center justify-content-center">${renderFallbackMask('', 26)}</div>`;
       return `
       <button
         type="button"

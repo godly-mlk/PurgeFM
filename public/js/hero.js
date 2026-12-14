@@ -23,6 +23,17 @@ function isSafeHttpUrl(rawUrl) {
   }
 }
 
+function renderHeroFallbackCover() {
+  return `
+    <div class="hero-cover-placeholder d-inline-flex align-items-center justify-content-center" aria-hidden="true">
+      <span
+        class="d-inline-flex align-items-center justify-content-center"
+        style="width: 44px; height: 44px; border-radius: 999px; background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(148, 197, 233, 0.18);"
+      >${GUY_FAWKES_SVG}</span>
+    </div>
+  `;
+}
+
 function syncHeroProgressAnchor(nowPlaying) {
   const signature = `${nowPlaying.originalArtist || ''}::${nowPlaying.originalTitle || ''}::${nowPlaying.durationMs || 0}`;
   const serverFetchedAt = Number(nowPlaying.fetchedAtMs || 0);
@@ -135,7 +146,7 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
     deckEl.classList.remove('is-live');
     ambientEl.classList.remove('has-art');
     ambientEl.style.backgroundImage = '';
-    coverWrapEl.innerHTML = `<div class="hero-cover-placeholder" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+    coverWrapEl.innerHTML = renderHeroFallbackCover();
     statePillEl.className = 'deck-pill idle';
     statePillEl.textContent = 'NOT PLAYING';
     purgedPillEl.classList.add('d-none');
@@ -163,7 +174,7 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
   } else {
     ambientEl.classList.remove('has-art');
     ambientEl.style.backgroundImage = '';
-    coverWrapEl.innerHTML = `<div class="hero-cover-placeholder" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
+    coverWrapEl.innerHTML = renderHeroFallbackCover();
   }
 
   statePillEl.className = 'deck-pill live';
