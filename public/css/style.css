@@ -87,14 +87,13 @@ body {
   line-height: 1;
   flex-shrink: 0;
   overflow: visible;
-  filter: drop-shadow(0 0 8px var(--cyan-glow));
 }
 
 .anon-mask-svg {
   display: block;
   margin: auto;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   aspect-ratio: 1 / 1;
   flex-shrink: 0;
   overflow: visible;
