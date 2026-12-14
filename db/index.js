@@ -7,11 +7,23 @@ const { Pool } = pg;
 
 let pool = null;
 
+function parsePoolMax(rawValue) {
+  const parsed = Number(rawValue);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 5;
+}
+
 // Use SSL for remote hosts such as Neon while keeping local connections plain.
 function shouldUseSsl(connectionString) {
-  return !(
-    connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
-  );
+  try {
+    const { hostname } = new URL(connectionString);
+    return !['localhost', '127.0.0.1', '::1'].includes(hostname);
+  } catch {
+    return !(
+      connectionString.includes('localhost') ||
+      connectionString.includes('127.0.0.1') ||
+      connectionString.includes('::1')
+    );
+  }
 }
 
 if (process.env.DATABASE_URL) {
@@ -20,7 +32,7 @@ if (process.env.DATABASE_URL) {
     ssl: shouldUseSsl(process.env.DATABASE_URL)
       ? { rejectUnauthorized: false }
       : false,
-    max: 10,
+    max: parsePoolMax(process.env.PG_POOL_MAX),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
   });
@@ -54,8 +66,10 @@ export const db = {
 
 export async function closeDatabase() {
   if (!pool) return;
+  const activePool = pool;
+  pool = null;
   try {
-    await pool.end();
+    await activePool.end();
     console.log('[INFO] PostgreSQL pool closed cleanly.');
   } catch (err) {
     console.warn('[WARN] Error closing PostgreSQL pool:', err.message);

@@ -7,12 +7,11 @@ import {
   syncScrobblesWithLastFm,
   deleteScrobbleByIndex,
 } from '../services/poller.js';
-
-const DEFAULT_USER_ID = 'default';
+import { requireAuth } from './auth.js';
 
 async function loadUserContext(req, credentialsService) {
-  const userId = req.user?.id ?? DEFAULT_USER_ID;
-  if (!credentialsService || userId === DEFAULT_USER_ID) {
+  const userId = req.user.id;
+  if (!credentialsService) {
     return { userId, creds: { user_id: userId } };
   }
   const creds = (await credentialsService.getByUserId(userId)) || {};
@@ -24,16 +23,31 @@ export function createDashboardRouter({ credentialsService } = {}) {
 
   router.get('/api/dashboard', async (req, res) => {
     try {
+      if (!req.user?.id) {
+        return res.json({
+          serverStatus: 'running',
+          authenticated: false,
+          pollIntervalSec: 10,
+          lastfmUsername: null,
+          nowPlaying: { isPlaying: false },
+          history: [],
+        });
+      }
+
       const { userId, creds } = await loadUserContext(req, credentialsService);
-      // Scope dashboard state to the active user so concurrent accounts do not see each other's playback.
-      res.json(getDashboardState(userId, creds.lastfm_username));
+      const lastfmUsername = creds.lastfmUsername || creds.lastfm_username || null;
+      const state = getDashboardState(userId, lastfmUsername);
+      res.json({
+        ...state,
+        authenticated: true,
+      });
     } catch (err) {
       console.error('[ERROR] Failed to load dashboard state:', err.message);
       res.status(500).json({ error: err.message });
     }
   });
 
-  router.post('/api/scrobbles/sync', async (req, res) => {
+  router.post('/api/scrobbles/sync', requireAuth, async (req, res) => {
     try {
       const { userId, creds } = await loadUserContext(req, credentialsService);
       const result = await syncScrobblesWithLastFm(userId, creds);
@@ -44,10 +58,14 @@ export function createDashboardRouter({ credentialsService } = {}) {
     }
   });
 
-  router.delete('/api/scrobbles/:index', async (req, res) => {
+  router.delete('/api/scrobbles/:index', requireAuth, async (req, res) => {
     try {
+      const idx = Number(req.params.index);
+      if (!Number.isInteger(idx) || idx < 0) {
+        return res.status(400).json({ error: 'Invalid scrobble index.' });
+      }
       const { userId } = await loadUserContext(req, credentialsService);
-      const result = await deleteScrobbleByIndex(req.params.index, userId);
+      const result = await deleteScrobbleByIndex(idx, userId);
       if (!result.deleted) {
         return res.status(404).json({ error: 'Scrobble not found.' });
       }
@@ -58,11 +76,11 @@ export function createDashboardRouter({ credentialsService } = {}) {
     }
   });
 
-  router.get('/now-playing', async (req, res) => {
+  router.get('/now-playing', requireAuth, async (req, res) => {
     try {
       const { creds } = await loadUserContext(req, credentialsService);
       const spotifyTrack = await getCurrentlyPlaying(creds, credentialsService);
-      if (!spotifyTrack.isPlaying || !spotifyTrack.isrc) {
+      if (!spotifyTrack.isPlaying) {
         return res.json(spotifyTrack);
       }
 
@@ -83,7 +101,7 @@ export function createDashboardRouter({ credentialsService } = {}) {
     }
   });
 
-  router.get('/scrobble-test', async (req, res) => {
+  router.get('/scrobble-test', requireAuth, async (req, res) => {
     try {
       const { creds } = await loadUserContext(req, credentialsService);
       const spotifyTrack = await getCurrentlyPlaying(creds, credentialsService);
@@ -93,15 +111,17 @@ export function createDashboardRouter({ credentialsService } = {}) {
 
       const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist } =
         await resolveNormalizedTrack(spotifyTrack, creds);
-      // Send test scrobbles with the current user's Last.fm credentials instead of global env state.
+      const progressMs = Math.max(0, Number(spotifyTrack.progressMs || 0));
+      const durationMs = Math.max(0, Number(spotifyTrack.durationMs || 0));
+
       const scrobbleResult = await scrobbleTrack(
         {
           artist: finalArtist,
           track: finalTitle,
           album: finalAlbum,
           albumArtist: finalAlbumArtist,
-          timestampSec: Math.floor((Date.now() - spotifyTrack.progressMs) / 1000),
-          durationSec: Math.floor(spotifyTrack.durationMs / 1000),
+          timestampSec: Math.floor((Date.now() - progressMs) / 1000),
+          durationSec: Math.floor(durationMs / 1000),
         },
         creds
       );

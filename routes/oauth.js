@@ -1,6 +1,22 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import { getSpotifyAuthUrl, exchangeCodeForTokens } from '../services/spotify.js';
 import { getLastFmAuthUrl, getLastFmSession } from '../services/lastfm.js';
+
+const OAUTH_STATE_COOKIE = 'purgefm_oauth_state';
+
+function getFirstHeaderValue(value) {
+  if (!value) return '';
+  return String(value).split(',')[0].trim();
+}
+
+function parseStateCookie(cookieHeader = '') {
+  const match = cookieHeader
+    .split(';')
+    .map((p) => p.trim())
+    .find((p) => p.startsWith(`${OAUTH_STATE_COOKIE}=`));
+  return match ? match.slice(OAUTH_STATE_COOKIE.length + 1) : '';
+}
 
 export function createOAuthRouter({ credentialsService, requireAuth }) {
   const router = Router();
@@ -8,17 +24,41 @@ export function createOAuthRouter({ credentialsService, requireAuth }) {
   router.get('/login', requireAuth, async (req, res) => {
     try {
       const creds = (await credentialsService.getByUserId(req.user.id)) || {};
-      res.redirect(getSpotifyAuthUrl(creds));
+      const state = crypto.randomBytes(16).toString('hex');
+
+      res.cookie(OAUTH_STATE_COOKIE, state, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 10 * 60 * 1000, // 10 minutes
+        path: '/',
+      });
+
+      res.redirect(getSpotifyAuthUrl(creds, state));
     } catch (error) {
       console.error('[ERROR] Failed to build Spotify auth URL:', error.message);
-      res.status(500).send('Failed to start Spotify authentication.');
+      res.redirect('/?oauth_error=spotify_config');
     }
   });
 
   router.get('/callback', requireAuth, async (req, res) => {
+    if (req.query.error) {
+      res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
+      return res.redirect('/?oauth_error=spotify_denied');
+    }
+
     const code = req.query.code || null;
     if (!code) {
       return res.status(400).send('Authorization code is missing.');
+    }
+
+    const returnedState = String(req.query.state || '');
+    const expectedState = parseStateCookie(req.headers.cookie || '');
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: '/' });
+
+    if (expectedState && returnedState !== expectedState) {
+      console.warn(`[WARN] OAuth state mismatch for user ${req.user.id}.`);
+      return res.status(400).send('Invalid OAuth state parameter.');
     }
 
     try {
@@ -33,20 +73,20 @@ export function createOAuthRouter({ credentialsService, requireAuth }) {
       res.redirect('/?oauth=spotify');
     } catch (error) {
       console.error('[ERROR] Token exchange failed:', error.message);
-      res.status(500).send('Internal Server Error.');
+      res.redirect('/?oauth_error=spotify_exchange');
     }
   });
 
   router.get('/lastfm/login', requireAuth, async (req, res) => {
     try {
       const creds = (await credentialsService.getByUserId(req.user.id)) || {};
-      const host = req.get('host');
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+      const host = getFirstHeaderValue(req.headers['x-forwarded-host']) || req.get('host');
+      const protocol = getFirstHeaderValue(req.headers['x-forwarded-proto']) || req.protocol;
       const callbackUrl = `${protocol}://${host}${req.baseUrl}/lastfm/callback`;
       res.redirect(getLastFmAuthUrl(callbackUrl, creds));
     } catch (error) {
       console.error('[ERROR] Failed to build Last.fm auth URL:', error.message);
-      res.status(500).send('Failed to start Last.fm authentication.');
+      res.redirect('/?oauth_error=lastfm_config');
     }
   });
 
@@ -64,7 +104,7 @@ export function createOAuthRouter({ credentialsService, requireAuth }) {
       res.redirect('/?oauth=lastfm');
     } catch (error) {
       console.error('[ERROR] Last.fm session failed:', error.message);
-      res.status(500).send('Last.fm session failed.');
+      res.redirect('/?oauth_error=lastfm_session');
     }
   });
 

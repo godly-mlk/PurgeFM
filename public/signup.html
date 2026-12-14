@@ -10,130 +10,398 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .auth-split-shell {
+      position: relative;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.25rem;
+      overflow: hidden;
+    }
+
+    .auth-orb-cyan {
+      position: absolute;
+      width: 480px;
+      height: 480px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, transparent 70%);
+      top: 10%;
+      left: 18%;
+      filter: blur(22px);
+      pointer-events: none;
+    }
+
+    .auth-orb-mint {
+      position: absolute;
+      width: 440px;
+      height: 440px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.2) 0%, transparent 70%);
+      bottom: 10%;
+      right: 18%;
+      filter: blur(24px);
+      pointer-events: none;
+    }
+
+    .auth-glass-frame {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 900px;
+      display: grid;
+      grid-template-columns: 1fr 1.08fr;
+      background: linear-gradient(145deg, rgba(18, 28, 42, 0.72) 0%, rgba(9, 14, 22, 0.68) 100%);
+      backdrop-filter: blur(28px) saturate(1.5);
+      -webkit-backdrop-filter: blur(28px) saturate(1.5);
+      border: 1px solid rgba(148, 197, 233, 0.2);
+      border-radius: 24px;
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.65),
+        0 0 40px rgba(56, 189, 248, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    /* Left Onboarding Showcase Pane */
+    .auth-showcase {
+      position: relative;
+      padding: 2.5rem 2.2rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(circle at 18% 18%, rgba(56, 189, 248, 0.14) 0%, transparent 55%),
+        radial-gradient(circle at 82% 85%, rgba(52, 211, 153, 0.12) 0%, transparent 55%),
+        rgba(6, 10, 16, 0.38);
+      border-right: 1px solid rgba(148, 197, 233, 0.12);
+    }
+
+    .showcase-headline {
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text-primary);
+    }
+
+    .showcase-headline span {
+      background: linear-gradient(135deg, var(--cyan-accent) 0%, var(--mint-accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .setup-steps-card {
+      background: rgba(14, 22, 34, 0.65);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+      border-radius: 16px;
+      padding: 1rem 1.1rem;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .setup-step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 0.48rem 0;
+    }
+
+    .setup-step-item:not(:last-child) {
+      border-bottom: 1px solid rgba(148, 197, 233, 0.08);
+    }
+
+    .step-num-pill {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, var(--cyan-soft) 0%, var(--mint-soft) 100%);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--cyan-accent);
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .byok-tip-callout {
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.26);
+      color: #6ee7b7;
+      border-radius: 12px;
+      padding: 0.7rem 0.85rem;
+      font-size: 0.75rem;
+      line-height: 1.45;
+    }
+
+    /* Right Form Pane */
+    .auth-form-pane {
+      padding: 2.35rem 2.25rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .auth-input-clean {
+      background-color: rgba(5, 9, 15, 0.62) !important;
+      border: 1px solid rgba(148, 197, 233, 0.16) !important;
+      border-radius: 10px !important;
+      padding: 0.58rem 0.85rem !important;
+      font-size: 0.86rem !important;
+      color: var(--text-primary) !important;
+      transition: all 0.18s ease;
+    }
+
+    .auth-input-clean:focus {
+      background-color: rgba(7, 13, 21, 0.88) !important;
+      border-color: var(--cyan-accent) !important;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+    }
+
+    .username-status-hint {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      margin-top: 0.3rem;
+      min-height: 1rem;
+    }
+
+    .auth-submit-btn {
+      border-radius: 10px !important;
+      padding: 0.66rem 1rem !important;
+      font-size: 0.88rem !important;
+      letter-spacing: -0.01em;
+    }
+
+    @media (max-width: 767.98px) {
+      .auth-glass-frame {
+        grid-template-columns: 1fr;
+        max-width: 440px;
+      }
+
+      .auth-showcase {
+        display: none;
+      }
+
+      .auth-form-pane {
+        padding: 2rem 1.55rem;
+      }
+    }
+  </style>
 </head>
 <body>
-  <main class="auth-shell">
-    <div class="auth-glow" aria-hidden="true"></div>
+  <main class="auth-split-shell">
+    <div class="auth-orb-cyan" aria-hidden="true"></div>
+    <div class="auth-orb-mint" aria-hidden="true"></div>
 
-    <section class="auth-card" aria-label="Create a PurgeFM account">
-      <div class="text-center mb-4">
-        <a class="navbar-brand m-0 d-inline-flex align-items-center justify-content-center gap-2 fs-4" href="/">
-          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--pink-accent);" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="26" height="26" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
-                fill="currentColor"
-                fill-opacity="0.16"
-                stroke="currentColor"
-                stroke-width="2.6"
-                stroke-linejoin="round"
-              />
-              <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
-              <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
-              <path d="M32 23.5V34.5M29.2 35.5C30.3 36.4 33.7 36.4 34.8 35.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
-              <path d="M23.5 44.5C27.8 47.5 36.2 47.5 40.5 44.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
-              <path d="M28.5 49.5C30.6 51.2 33.4 51.2 35.5 49.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-            </svg>
-          </span>
-          <span>Purge<span>FM</span></span>
-        </a>
-        <div class="mt-3">
-          <span class="auth-kicker">GET STARTED · BYOK</span>
+    <section class="auth-glass-frame" aria-label="Create a PurgeFM account">
+      <!-- Left Onboarding Showcase Pane -->
+      <div class="auth-showcase">
+        <div>
+          <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2 fs-5" href="/">
+            <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
+              <svg class="anon-mask-svg" viewBox="0 0 64 64" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
+                  fill="currentColor"
+                  fill-opacity="0.18"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linejoin="round"
+                />
+                <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+                <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+                <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+                <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+                <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+                <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
+              </svg>
+            </span>
+            <span>Purge<span>FM</span></span>
+          </a>
+
+          <h2 class="showcase-headline mt-4 mb-2">
+            Your personal<br />
+            <span>scrobble refinery.</span>
+          </h2>
+          <p class="small mb-0" style="color: var(--text-secondary); line-height: 1.55;">
+            Create an account to manage custom title rules, monitor live playback, and keep your Last.fm history spotless.
+          </p>
         </div>
-        <h1 class="h5 fw-bold text-white mt-2 mb-1">Create your account</h1>
-        <p class="small mb-0" style="color: var(--text-muted);">
-          Set up your personal scrobble workspace in seconds
-        </p>
+
+        <div class="setup-steps-card my-4">
+          <div class="mono-tag mb-2" style="letter-spacing: 0.06em;">QUICK SETUP FLOW</div>
+
+          <div class="setup-step-item">
+            <span class="step-num-pill">01</span>
+            <div>
+              <div class="small fw-bold text-white">Create your workspace</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted);">Choose a username and display name</div>
+            </div>
+          </div>
+
+          <div class="setup-step-item">
+            <span class="step-num-pill">02</span>
+            <div>
+              <div class="small fw-bold text-white">Connect Spotify &amp; Last.fm</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted);">Authorize via OAuth in the <span class="mono-tag">API</span> Keys modal</div>
+            </div>
+          </div>
+
+          <div class="setup-step-item">
+            <span class="step-num-pill">03</span>
+            <div>
+              <div class="small fw-bold text-white">Auto-purge in real time</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted);">Clean titles scrobble automatically at 50%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="byok-tip-callout">
+          <div class="fw-semibold text-white mb-1">Prevent duplicate scrobbles</div>
+          <div>
+            Disable native Spotify scrobbling in your Last.fm settings once connected.
+          </div>
+        </div>
       </div>
 
-      <div id="signup-error-alert" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
-
-      <form id="signup-form" novalidate>
+      <!-- Right Signup Form Pane -->
+      <div class="auth-form-pane">
         <div class="mb-3">
-          <label for="signup-username" class="form-label small fw-semibold text-secondary">Username</label>
-          <input
-            type="text"
-            class="form-control auth-input"
-            id="signup-username"
-            name="username"
-            autocomplete="username"
-            placeholder="e.g. milky"
-            required
-          />
+          <div class="d-md-none mb-3">
+            <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2 fs-4" href="/">
+              <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
+                <svg class="anon-mask-svg" viewBox="0 0 64 64" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path
+                    d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
+                    fill="currentColor"
+                    fill-opacity="0.18"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linejoin="round"
+                  />
+                  <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+                  <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+                  <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                  <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                  <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+                  <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+                  <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                  <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                  <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+                  <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                  <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
+                </svg>
+              </span>
+              <span>Purge<span>FM</span></span>
+            </a>
+          </div>
+
+          <span class="auth-kicker">GET STARTED · BYOK</span>
+          <h1 class="h4 fw-bold text-white mt-2 mb-1" style="letter-spacing: -0.02em;">Create your account</h1>
+          <p class="small mb-0" style="color: var(--text-muted);">
+            Set up your personal scrobble workspace in seconds
+          </p>
         </div>
 
-        <div class="mb-3">
-          <label for="signup-display-name" class="form-label small fw-semibold text-secondary">
-            Display Name <span class="fw-normal" style="color: var(--text-muted);">(Optional)</span>
-          </label>
-          <input
-            type="text"
-            class="form-control auth-input"
-            id="signup-display-name"
-            name="displayName"
-            placeholder="Shown in top navigation bar"
-          />
-        </div>
+        <div id="signup-error-alert" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
 
-        <div class="mb-3">
-          <label for="signup-password" class="form-label small fw-semibold text-secondary">Password</label>
-          <div class="position-relative">
+        <form id="signup-form" novalidate>
+          <div class="row g-2 mb-2">
+            <div class="col-12 col-sm-6">
+              <label for="signup-username" class="form-label small fw-semibold text-secondary mb-1">Username</label>
+              <input
+                type="text"
+                class="form-control auth-input-clean"
+                id="signup-username"
+                name="username"
+                autocomplete="username"
+                placeholder="e.g. milky"
+                maxlength="100"
+                autofocus
+                required
+              />
+              <div id="username-status" class="username-status-hint" aria-live="polite"></div>
+            </div>
+
+            <div class="col-12 col-sm-6">
+              <label for="signup-display-name" class="form-label small fw-semibold text-secondary mb-1">
+                Display Name <span class="fw-normal" style="color: var(--text-muted);">(Opt.)</span>
+              </label>
+              <input
+                type="text"
+                class="form-control auth-input-clean"
+                id="signup-display-name"
+                name="displayName"
+                maxlength="100"
+                placeholder="Shown in navbar"
+              />
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="signup-password" class="form-label small fw-semibold text-secondary mb-1">Password</label>
+            <div class="position-relative">
+              <input
+                type="password"
+                class="form-control auth-input-clean pe-5"
+                id="signup-password"
+                name="password"
+                autocomplete="new-password"
+                placeholder="At least 8 characters"
+                minlength="8"
+                required
+              />
+              <button
+                type="button"
+                class="pw-toggle-btn"
+                id="toggle-signup-pw"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                SHOW
+              </button>
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="signup-password-confirm" class="form-label small fw-semibold text-secondary mb-1">Confirm Password</label>
             <input
               type="password"
-              class="form-control auth-input pe-5"
-              id="signup-password"
-              name="password"
+              class="form-control auth-input-clean"
+              id="signup-password-confirm"
               autocomplete="new-password"
-              placeholder="At least 8 characters"
+              placeholder="Re-enter password"
               minlength="8"
               required
             />
-            <button type="button" class="pw-toggle-btn" id="toggle-signup-pw" aria-label="Show password">
-              SHOW
-            </button>
           </div>
-        </div>
 
-        <div class="mb-3">
-          <label for="signup-password-confirm" class="form-label small fw-semibold text-secondary">Confirm Password</label>
-          <input
-            type="password"
-            class="form-control auth-input"
-            id="signup-password-confirm"
-            autocomplete="new-password"
-            placeholder="Re-enter password"
-            minlength="8"
-            required
-          />
-        </div>
+          <button type="submit" class="btn btn-pink auth-submit-btn w-100 fw-bold" id="signup-submit-btn">
+            Create Account →
+          </button>
+        </form>
 
-        <div class="byok-hint-box mb-4">
-          <div class="fw-semibold text-white mb-1">Next step after signup</div>
-          <div>
-            Connect your own Spotify &amp; Last.fm API keys in <span class="mono-tag">API</span> Keys. Disable native Spotify scrobbling in Last.fm settings to prevent duplicates.
-          </div>
-        </div>
+        <div class="auth-divider"></div>
 
-        <button type="submit" class="btn btn-pink w-100 py-2 fw-bold" id="signup-submit-btn">
-          Create Account
-        </button>
-      </form>
-
-      <div class="auth-divider"></div>
-
-      <p class="text-center small mb-0" style="color: var(--text-muted);">
-        Already have an account?
-        <a href="/login.html" class="auth-switch-link ms-1">Log in →</a>
-      </p>
+        <p class="text-center small mb-0" style="color: var(--text-muted);">
+          Already have an account?
+          <a href="/login.html" class="auth-switch-link ms-1">Log in</a>
+        </p>
+      </div>
     </section>
   </main>
 
   <script>
     const signupForm = document.getElementById('signup-form');
     const usernameInput = document.getElementById('signup-username');
+    const usernameStatusEl = document.getElementById('username-status');
     const displayNameInput = document.getElementById('signup-display-name');
     const passwordInput = document.getElementById('signup-password');
     const confirmInput = document.getElementById('signup-password-confirm');
@@ -141,17 +409,83 @@
     const submitBtn = document.getElementById('signup-submit-btn');
     const errorAlert = document.getElementById('signup-error-alert');
 
+    let usernameCheckTimer = null;
+    let lastCheckedUsername = '';
+    let isUsernameTaken = false;
+
     fetch('/api/auth/me', { credentials: 'same-origin' })
       .then((res) => {
         if (res.ok) window.location.replace('/');
       })
       .catch(() => {});
 
+    async function checkUsernameAvailability(rawName) {
+      const candidate = rawName.trim();
+      if (!candidate) {
+        usernameStatusEl.textContent = '';
+        isUsernameTaken = false;
+        return;
+      }
+      if (candidate === lastCheckedUsername) return;
+      lastCheckedUsername = candidate;
+
+      usernameStatusEl.style.color = 'var(--text-muted)';
+      usernameStatusEl.textContent = 'Checking...';
+
+      try {
+        const res = await fetch(
+          `/api/auth/check-username?username=${encodeURIComponent(candidate)}`,
+          { credentials: 'same-origin' }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (usernameInput.value.trim() !== candidate) return;
+
+        if (res.ok && data.available) {
+          isUsernameTaken = false;
+          usernameStatusEl.style.color = '#34d399';
+          usernameStatusEl.textContent = '✓ Available';
+        } else {
+          isUsernameTaken = true;
+          usernameStatusEl.style.color = '#f87171';
+          usernameStatusEl.textContent = `✕ ${data.error || 'Username already taken'}`;
+        }
+      } catch {
+        usernameStatusEl.textContent = '';
+      }
+    }
+
+    usernameInput.addEventListener('input', () => {
+      clearTimeout(usernameCheckTimer);
+      isUsernameTaken = false;
+      const val = usernameInput.value.trim();
+      if (!val) {
+        lastCheckedUsername = '';
+        usernameStatusEl.textContent = '';
+        return;
+      }
+      usernameCheckTimer = setTimeout(() => checkUsernameAvailability(val), 400);
+    });
+
+    usernameInput.addEventListener('blur', () => {
+      clearTimeout(usernameCheckTimer);
+      checkUsernameAvailability(usernameInput.value);
+    });
+
     togglePwBtn.addEventListener('click', () => {
       const hidden = passwordInput.type === 'password';
       passwordInput.type = hidden ? 'text' : 'password';
       confirmInput.type = hidden ? 'text' : 'password';
       togglePwBtn.textContent = hidden ? 'HIDE' : 'SHOW';
+      togglePwBtn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+      togglePwBtn.setAttribute('aria-pressed', String(hidden));
+    });
+
+    [usernameInput, displayNameInput, passwordInput, confirmInput].forEach((input) => {
+      input.addEventListener('input', () => {
+        if (!errorAlert.classList.contains('d-none')) {
+          errorAlert.classList.add('d-none');
+        }
+      });
     });
 
     signupForm.addEventListener('submit', async (e) => {
@@ -166,6 +500,13 @@
       if (!username) {
         errorAlert.textContent = 'Username is required.';
         errorAlert.classList.remove('d-none');
+        return;
+      }
+
+      if (isUsernameTaken) {
+        errorAlert.textContent = 'That username is already taken.';
+        errorAlert.classList.remove('d-none');
+        usernameInput.focus();
         return;
       }
 
@@ -197,13 +538,13 @@
           throw new Error(data.error || 'Failed to create account.');
         }
 
-        window.location.href = '/?welcome=1';
+        window.location.replace('/?welcome=1');
       } catch (err) {
         errorAlert.textContent = err.message;
         errorAlert.classList.remove('d-none');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Create Account';
+        submitBtn.textContent = 'Create Account →';
       }
     });
   </script>

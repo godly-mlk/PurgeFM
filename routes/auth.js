@@ -2,6 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 
 const COOKIE_NAME = 'purgefm_session';
+const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
 function parseCookies(cookieHeader = '') {
   return cookieHeader
@@ -12,8 +13,12 @@ function parseCookies(cookieHeader = '') {
       const idx = pair.indexOf('=');
       if (idx === -1) return acc;
       const key = pair.slice(0, idx).trim();
-      const val = decodeURIComponent(pair.slice(idx + 1).trim());
-      acc[key] = val;
+      const rawVal = pair.slice(idx + 1).trim();
+      try {
+        acc[key] = decodeURIComponent(rawVal);
+      } catch {
+        acc[key] = rawVal;
+      }
       return acc;
     }, {});
 }
@@ -41,6 +46,7 @@ function setSessionCookie(res, userId, sessionSecret) {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
+    maxAge: SESSION_MAX_AGE_MS,
     path: '/',
   });
 }
@@ -80,6 +86,30 @@ export function createAuthRouter({
       return res.status(401).json({ user: null });
     }
     return res.json({ user: req.user });
+  });
+
+  router.get('/check-username', async (req, res) => {
+    try {
+      const username = String(req.query.username || '').trim();
+      if (!username) {
+        return res.status(400).json({ available: false, error: 'Username is required' });
+      }
+      if (username.length > 100) {
+        return res.status(400).json({ available: false, error: 'Username must be 100 characters or less' });
+      }
+
+      let available = true;
+      if (typeof usersService?.isUsernameAvailable === 'function') {
+        available = Boolean(await usersService.isUsernameAvailable(username));
+      } else if (typeof usersService?.getUserByUsername === 'function') {
+        const existing = await usersService.getUserByUsername(username);
+        available = !existing;
+      }
+
+      return res.json({ available });
+    } catch (err) {
+      return res.status(400).json({ available: false, error: err.message });
+    }
   });
 
   router.post('/signup', async (req, res) => {

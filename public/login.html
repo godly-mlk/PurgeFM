@@ -10,90 +10,373 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    .auth-split-shell {
+      position: relative;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem 1.25rem;
+      overflow: hidden;
+    }
+
+    /* Ambient floating glass orbs behind the card */
+    .auth-orb-cyan {
+      position: absolute;
+      width: 460px;
+      height: 460px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.24) 0%, transparent 70%);
+      top: 14%;
+      left: 22%;
+      filter: blur(20px);
+      pointer-events: none;
+    }
+
+    .auth-orb-mint {
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.2) 0%, transparent 70%);
+      bottom: 12%;
+      right: 20%;
+      filter: blur(24px);
+      pointer-events: none;
+    }
+
+    .auth-glass-frame {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 860px;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      background: linear-gradient(145deg, rgba(18, 28, 42, 0.72) 0%, rgba(9, 14, 22, 0.68) 100%);
+      backdrop-filter: blur(28px) saturate(1.5);
+      -webkit-backdrop-filter: blur(28px) saturate(1.5);
+      border: 1px solid rgba(148, 197, 233, 0.2);
+      border-radius: 24px;
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.65),
+        0 0 40px rgba(56, 189, 248, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    /* Left Showcase Pane */
+    .auth-showcase {
+      position: relative;
+      padding: 2.6rem 2.3rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.14) 0%, transparent 55%),
+        radial-gradient(circle at 85% 85%, rgba(52, 211, 153, 0.12) 0%, transparent 55%),
+        rgba(6, 10, 16, 0.38);
+      border-right: 1px solid rgba(148, 197, 233, 0.12);
+    }
+
+    .showcase-headline {
+      font-size: 1.55rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+      color: var(--text-primary);
+    }
+
+    .showcase-headline span {
+      background: linear-gradient(135deg, var(--cyan-accent) 0%, var(--mint-accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    /* Mini Live Purge Preview Card */
+    .preview-glass-card {
+      background: rgba(14, 22, 34, 0.65);
+      border: 1px solid rgba(56, 189, 248, 0.26);
+      border-radius: 16px;
+      padding: 1.05rem 1.15rem;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .preview-step-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0.55rem 0.7rem;
+      border-radius: 10px;
+      background: rgba(5, 9, 15, 0.52);
+      border: 1px solid rgba(148, 197, 233, 0.1);
+    }
+
+    .preview-step-row.cleaned {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.1) 0%, rgba(52, 211, 153, 0.08) 100%);
+      border-color: rgba(52, 211, 153, 0.32);
+    }
+
+    .preview-badge-raw {
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-muted);
+    }
+
+    .preview-feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .preview-feature-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .feature-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--mint-accent);
+      box-shadow: 0 0 8px var(--mint-glow);
+      flex-shrink: 0;
+    }
+
+    /* Right Form Pane */
+    .auth-form-pane {
+      padding: 2.6rem 2.3rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .auth-input-group {
+      position: relative;
+    }
+
+    .auth-input-clean {
+      background-color: rgba(5, 9, 15, 0.62) !important;
+      border: 1px solid rgba(148, 197, 233, 0.16) !important;
+      border-radius: 10px !important;
+      padding: 0.64rem 0.9rem !important;
+      font-size: 0.88rem !important;
+      color: var(--text-primary) !important;
+      transition: all 0.18s ease;
+    }
+
+    .auth-input-clean:focus {
+      background-color: rgba(7, 13, 21, 0.88) !important;
+      border-color: var(--cyan-accent) !important;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+    }
+
+    .auth-submit-btn {
+      border-radius: 10px !important;
+      padding: 0.68rem 1rem !important;
+      font-size: 0.88rem !important;
+      letter-spacing: -0.01em;
+    }
+
+    @media (max-width: 767.98px) {
+      .auth-glass-frame {
+        grid-template-columns: 1fr;
+        max-width: 420px;
+      }
+
+      .auth-showcase {
+        display: none;
+      }
+
+      .auth-form-pane {
+        padding: 2.1rem 1.65rem;
+      }
+    }
+  </style>
 </head>
 <body>
-  <main class="auth-shell">
-    <div class="auth-glow" aria-hidden="true"></div>
+  <main class="auth-split-shell">
+    <div class="auth-orb-cyan" aria-hidden="true"></div>
+    <div class="auth-orb-mint" aria-hidden="true"></div>
 
-    <section class="auth-card" aria-label="Log in to PurgeFM">
-      <div class="text-center mb-4">
-        <a class="navbar-brand m-0 d-inline-flex align-items-center justify-content-center gap-2 fs-4" href="/">
-          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--pink-accent);" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="26" height="26" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
-                fill="currentColor"
-                fill-opacity="0.16"
-                stroke="currentColor"
-                stroke-width="2.6"
-                stroke-linejoin="round"
-              />
-              <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
-              <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
-              <path d="M32 23.5V34.5M29.2 35.5C30.3 36.4 33.7 36.4 34.8 35.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
-              <path d="M23.5 44.5C27.8 47.5 36.2 47.5 40.5 44.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
-              <path d="M28.5 49.5C30.6 51.2 33.4 51.2 35.5 49.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-            </svg>
-          </span>
-          <span>Purge<span>FM</span></span>
-        </a>
-        <div class="mt-3">
-          <span class="auth-kicker">WELCOME BACK</span>
-        </div>
-        <h1 class="h5 fw-bold text-white mt-2 mb-1">Sign in to your deck</h1>
-        <p class="small mb-0" style="color: var(--text-muted);">
-          Monitor live Spotify playback and clean Last.fm scrobbles
-        </p>
-      </div>
+    <section class="auth-glass-frame" aria-label="Log in to PurgeFM">
+      <!-- Left Showcase Pane -->
+      <div class="auth-showcase">
+        <div>
+          <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2 fs-5" href="/">
+            <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
+              <svg class="anon-mask-svg" viewBox="0 0 64 64" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
+                  fill="currentColor"
+                  fill-opacity="0.18"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linejoin="round"
+                />
+                <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+                <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+                <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+                <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+                <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+                <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
+              </svg>
+            </span>
+            <span>Purge<span>FM</span></span>
+          </a>
 
-      <div id="login-error-alert" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
-
-      <form id="login-form" novalidate>
-        <div class="mb-3">
-          <label for="login-username" class="form-label small fw-semibold text-secondary">Username</label>
-          <input
-            type="text"
-            class="form-control auth-input"
-            id="login-username"
-            name="username"
-            autocomplete="username"
-            placeholder="Enter your username"
-            required
-          />
+          <h2 class="showcase-headline mt-4 mb-2">
+            Pure metadata for<br />
+            <span>every scrobble.</span>
+          </h2>
+          <p class="small mb-0" style="color: var(--text-secondary); line-height: 1.55;">
+            Strip bilingual clutter, remaster tags, and messy suffixes before tracks hit your Last.fm library.
+          </p>
         </div>
 
-        <div class="mb-4">
-          <label for="login-password" class="form-label small fw-semibold text-secondary">Password</label>
-          <div class="position-relative">
-            <input
-              type="password"
-              class="form-control auth-input pe-5"
-              id="login-password"
-              name="password"
-              autocomplete="current-password"
-              placeholder="Enter your password"
-              required
-            />
-            <button type="button" class="pw-toggle-btn" id="toggle-login-pw" aria-label="Show password">
-              SHOW
-            </button>
+        <!-- Live Purge Pipeline Preview -->
+        <div class="preview-glass-card my-4">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <span class="mono-tag" style="letter-spacing: 0.06em;">LIVE FILTER PIPELINE</span>
+            <span class="eq-bars" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </span>
+          </div>
+
+          <div class="preview-step-row mb-2">
+            <div class="text-truncate small fw-semibold" style="color: var(--text-secondary);">
+              도깨비불 (Illusion) - Remastered
+            </div>
+            <span class="preview-badge-raw flex-shrink-0">SPOTIFY</span>
+          </div>
+
+          <div class="preview-step-row cleaned">
+            <div class="text-truncate small fw-bold text-white">
+              Illusion
+            </div>
+            <span class="purged-chip">PURGED</span>
           </div>
         </div>
 
-        <button type="submit" class="btn btn-pink w-100 py-2 fw-bold" id="login-submit-btn">
-          Log In
-        </button>
-      </form>
+        <div class="preview-feature-list">
+          <div class="preview-feature-item">
+            <span class="feature-dot"></span>
+            <span>MusicBrainz ISRC &amp; bilingual title normalization</span>
+          </div>
+          <div class="preview-feature-item">
+            <span class="feature-dot"></span>
+            <span>Per-track &amp; artist-wide custom override rules</span>
+          </div>
+        </div>
+      </div>
 
-      <div class="auth-divider"></div>
+      <!-- Right Login Form Pane -->
+      <div class="auth-form-pane">
+        <div class="mb-4">
+          <div class="d-md-none mb-3">
+            <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2 fs-4" href="/">
+              <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
+                <svg class="anon-mask-svg" viewBox="0 0 64 64" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path
+                    d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
+                    fill="currentColor"
+                    fill-opacity="0.18"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linejoin="round"
+                  />
+                  <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+                  <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+                  <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                  <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                  <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+                  <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+                  <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                  <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                  <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+                  <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                  <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
+                </svg>
+              </span>
+              <span>Purge<span>FM</span></span>
+            </a>
+          </div>
 
-      <p class="text-center small mb-0" style="color: var(--text-muted);">
-        New to PurgeFM?
-        <a href="/signup.html" class="auth-switch-link ms-1">Create an account →</a>
-      </p>
+          <span class="auth-kicker">WELCOME BACK</span>
+          <h1 class="h4 fw-bold text-white mt-2 mb-1" style="letter-spacing: -0.02em;">Sign in to your deck</h1>
+          <p class="small mb-0" style="color: var(--text-muted);">
+            Enter your credentials to access your scrobble workspace
+          </p>
+        </div>
+
+        <div id="login-error-alert" class="alert alert-danger py-2 px-3 small d-none" role="alert"></div>
+
+        <form id="login-form" novalidate>
+          <div class="mb-3">
+            <label for="login-username" class="form-label small fw-semibold text-secondary mb-1">Username</label>
+            <input
+              type="text"
+              class="form-control auth-input-clean"
+              id="login-username"
+              name="username"
+              autocomplete="username"
+              placeholder="Enter your username"
+              autofocus
+              required
+            />
+          </div>
+
+          <div class="mb-4">
+            <label for="login-password" class="form-label small fw-semibold text-secondary mb-1">Password</label>
+            <div class="auth-input-group">
+              <input
+                type="password"
+                class="form-control auth-input-clean pe-5"
+                id="login-password"
+                name="password"
+                autocomplete="current-password"
+                placeholder="Enter your password"
+                required
+              />
+              <button
+                type="button"
+                class="pw-toggle-btn"
+                id="toggle-login-pw"
+                aria-label="Show password"
+                aria-pressed="false"
+              >
+                SHOW
+              </button>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-pink auth-submit-btn w-100 fw-bold" id="login-submit-btn">
+            Log In →
+          </button>
+        </form>
+
+        <div class="auth-divider"></div>
+
+        <p class="text-center small mb-0" style="color: var(--text-muted);">
+          New to PurgeFM?
+          <a href="/signup.html" class="auth-switch-link ms-1">Create an account</a>
+        </p>
+      </div>
     </section>
   </main>
 
@@ -115,6 +398,8 @@
       const hidden = passwordInput.type === 'password';
       passwordInput.type = hidden ? 'text' : 'password';
       togglePwBtn.textContent = hidden ? 'HIDE' : 'SHOW';
+      togglePwBtn.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+      togglePwBtn.setAttribute('aria-pressed', String(hidden));
     });
 
     loginForm.addEventListener('submit', async (e) => {
@@ -146,13 +431,13 @@
           throw new Error(data.error || 'Invalid username or password.');
         }
 
-        window.location.href = '/';
+        window.location.replace('/');
       } catch (err) {
         errorAlert.textContent = err.message;
         errorAlert.classList.remove('d-none');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Log In';
+        submitBtn.textContent = 'Log In →';
       }
     });
   </script>

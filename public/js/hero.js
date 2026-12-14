@@ -13,6 +13,16 @@ let heroBaseProgressMs = 0;
 let heroClientAnchorMs = 0;
 let heroLastRenderedProgressMs = 0;
 
+function isSafeHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function syncHeroProgressAnchor(nowPlaying) {
   const signature = `${nowPlaying.originalArtist || ''}::${nowPlaying.originalTitle || ''}::${nowPlaying.durationMs || 0}`;
   const serverFetchedAt = Number(nowPlaying.fetchedAtMs || 0);
@@ -143,11 +153,13 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
 
   deckEl.classList.add('is-live');
 
-  if (nowPlaying.albumArt) {
+  const safeArtUrl = isSafeHttpUrl(nowPlaying.albumArt) ? nowPlaying.albumArt.trim() : '';
+
+  if (safeArtUrl) {
     // Quote URLs via JSON.stringify so characters inside external artwork URLs do not break CSS syntax.
-    ambientEl.style.backgroundImage = `url(${JSON.stringify(String(nowPlaying.albumArt))})`;
+    ambientEl.style.backgroundImage = `url(${JSON.stringify(safeArtUrl)})`;
     ambientEl.classList.add('has-art');
-    coverWrapEl.innerHTML = `<img src="${escapeHtml(nowPlaying.albumArt)}" class="hero-cover-img" alt="" />`;
+    coverWrapEl.innerHTML = `<img src="${escapeHtml(safeArtUrl)}" class="hero-cover-img" alt="" />`;
   } else {
     ambientEl.classList.remove('has-art');
     ambientEl.style.backgroundImage = '';
@@ -205,13 +217,16 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
   }
 
   overrideBtnEl.classList.remove('d-none');
-  overrideBtnEl.onclick = () =>
-    onOpenOverrideModal({
-      matchTitle: nowPlaying.originalTitle || title,
-      matchArtist: nowPlaying.originalArtist || artist,
-      targetTitle: title,
-      targetArtist: artist,
-      targetAlbum: album,
-      targetAlbumArtist: albumArtist,
-    });
+  overrideBtnEl.onclick = () => {
+    if (typeof onOpenOverrideModal === 'function') {
+      onOpenOverrideModal({
+        matchTitle: nowPlaying.originalTitle || title,
+        matchArtist: nowPlaying.originalArtist || artist,
+        targetTitle: title,
+        targetArtist: artist,
+        targetAlbum: album,
+        targetAlbumArtist: albumArtist,
+      });
+    }
+  };
 }

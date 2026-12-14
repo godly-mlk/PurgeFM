@@ -15,23 +15,44 @@ import {
 } from './views.js';
 
 let currentUser = null;
+let isUpdatingFeed = false;
+
+function formatOAuthErrorMessage(code) {
+  switch (code) {
+    case 'spotify_denied':
+      return 'Spotify authorization was cancelled.';
+    case 'spotify_config':
+      return 'Spotify Client ID/Secret is missing or invalid.';
+    case 'spotify_exchange':
+      return 'Failed to exchange Spotify authorization code.';
+    case 'lastfm_config':
+      return 'Last.fm API Key/Secret is missing or invalid.';
+    case 'lastfm_session':
+      return 'Failed to complete Last.fm session authentication.';
+    default:
+      return 'OAuth connection could not be completed.';
+  }
+}
 
 function renderAuthControls(user) {
   currentUser = user || null;
   store.currentUser = currentUser;
-  const loginLink = document.getElementById('btn-login-link');
+  const guestLinks = document.getElementById('guest-auth-links');
   const badgeEl = document.getElementById('user-account-badge');
   const nameEl = document.getElementById('nav-user-display');
 
-  if (!loginLink || !badgeEl || !nameEl) return;
+  if (!guestLinks || !badgeEl || !nameEl) return;
 
   if (currentUser) {
-    loginLink.classList.add('d-none');
+    guestLinks.classList.add('d-none');
+    guestLinks.classList.remove('d-inline-flex');
     badgeEl.classList.remove('d-none');
     badgeEl.classList.add('d-flex');
-    nameEl.textContent = currentUser.display_name || currentUser.displayName || currentUser.username || 'User';
+    nameEl.textContent =
+      currentUser.display_name || currentUser.displayName || currentUser.username || 'User';
   } else {
-    loginLink.classList.remove('d-none');
+    guestLinks.classList.remove('d-none');
+    guestLinks.classList.add('d-inline-flex');
     badgeEl.classList.add('d-none');
     badgeEl.classList.remove('d-flex');
     nameEl.textContent = '';
@@ -167,6 +188,11 @@ async function saveByokCredentials() {
 }
 
 async function selectPlaylist(playlistId, offset = 0) {
+  if (!currentUser) {
+    window.location.href = '/login.html';
+    return;
+  }
+
   store.selectedPlaylistId = playlistId;
   store.playlistPageOffset = offset;
   setView('playlist');
@@ -178,8 +204,13 @@ async function selectPlaylist(playlistId, offset = 0) {
 
   try {
     const res = await fetch(
-      `/api/playlists/${encodeURIComponent(playlistId)}/tracks?limit=${PLAYLIST_PAGE_SIZE}&offset=${offset}`
+      `/api/playlists/${encodeURIComponent(playlistId)}/tracks?limit=${PLAYLIST_PAGE_SIZE}&offset=${offset}`,
+      { credentials: 'same-origin' }
     );
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return;
+    }
     if (!res.ok) throw new Error('Failed to load playlist tracks');
     store.selectedPlaylistDetail = await res.json();
     renderSelectedPlaylist();
@@ -190,6 +221,12 @@ async function selectPlaylist(playlistId, offset = 0) {
 }
 
 async function saveOverrideRule() {
+  if (!currentUser) {
+    alert('Please sign in first to save custom override rules.');
+    window.location.href = '/login.html';
+    return;
+  }
+
   const id = document.getElementById('rule-id').value;
   const payload = {
     matchTitle: document.getElementById('rule-match-title').value,
@@ -200,17 +237,23 @@ async function saveOverrideRule() {
     targetAlbumArtist: document.getElementById('rule-target-album-artist').value,
   };
 
-  const url = id ? `/api/overrides/${id}` : '/api/overrides';
+  const url = id ? `/api/overrides/${encodeURIComponent(id)}` : '/api/overrides';
   const method = id ? 'PUT' : 'POST';
 
   const res = await fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
     body: JSON.stringify(payload),
   });
 
+  if (res.status === 401) {
+    window.location.href = '/login.html';
+    return;
+  }
+
   if (!res.ok) {
-    const err = await res.json();
+    const err = await res.json().catch(() => ({}));
     alert(err.error || 'Failed to save custom rule.');
     return;
   }
@@ -225,16 +268,37 @@ async function saveOverrideRule() {
 }
 
 async function deleteOverrideRule(id) {
+  if (!currentUser) return;
   if (!confirm('Delete this custom rule?')) return;
-  const res = await fetch(`/api/overrides/${id}`, { method: 'DELETE' });
-  if (res.ok) {
-    await fetchOverrides();
+  const res = await fetch(`/api/overrides/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+  });
+  if (res.status === 401) {
+    window.location.href = '/login.html';
+    return;
   }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    alert(err.error || 'Failed to delete custom rule.');
+    return;
+  }
+  await fetchOverrides();
 }
 
 async function fetchOverrides() {
+  if (!currentUser) {
+    store.overridesData = [];
+    document.getElementById('override-count-badge').textContent = '0';
+    document.getElementById('rules-total').textContent = '0';
+    if (store.currentView === 'overrides') {
+      renderOverridesList();
+    }
+    return;
+  }
+
   try {
-    const res = await fetch('/api/overrides');
+    const res = await fetch('/api/overrides', { credentials: 'same-origin' });
     if (!res.ok) return;
     store.overridesData = await res.json();
     document.getElementById('override-count-badge').textContent = store.overridesData.length;
@@ -249,8 +313,15 @@ async function fetchOverrides() {
 
 async function fetchPlaylists() {
   const listEl = document.getElementById('playlist-list');
+  if (!currentUser) {
+    store.playlistsData = [];
+    document.getElementById('playlists-total').textContent = '0';
+    renderPlaylistsSidebar();
+    return;
+  }
+
   try {
-    const res = await fetch('/api/playlists');
+    const res = await fetch('/api/playlists', { credentials: 'same-origin' });
     if (!res.ok) throw new Error('Failed to load playlists');
     store.playlistsData = await res.json();
     document.getElementById('playlists-total').textContent = store.playlistsData.length;
@@ -261,18 +332,22 @@ async function fetchPlaylists() {
 }
 
 async function updateFeed() {
+  if (isUpdatingFeed) return;
+  isUpdatingFeed = true;
   try {
-    const res = await fetch('/api/dashboard');
+    const res = await fetch('/api/dashboard', { credentials: 'same-origin' });
     if (!res.ok) throw new Error('API Error');
     store.latestData = await res.json();
 
     document.getElementById('status-dot').className = 'pulse-dot';
-    document.getElementById('status-text').textContent = 'LIVE · 10S';
+    document.getElementById('status-text').textContent = 'LIVE · 5S';
 
     renderDashboard(store.latestData);
   } catch (err) {
     document.getElementById('status-dot').className = 'pulse-dot offline';
     document.getElementById('status-text').textContent = 'OFFLINE';
+  } finally {
+    isUpdatingFeed = false;
   }
 }
 
@@ -335,10 +410,21 @@ function initApp() {
   const syncBtn = document.getElementById('btn-sync-scrobbles');
   if (syncBtn) {
     syncBtn.addEventListener('click', async () => {
+      if (!currentUser) {
+        window.location.href = '/login.html';
+        return;
+      }
       syncBtn.disabled = true;
       syncBtn.textContent = 'Syncing...';
       try {
-        await fetch('/api/scrobbles/sync', { method: 'POST' });
+        const res = await fetch('/api/scrobbles/sync', {
+          method: 'POST',
+          credentials: 'same-origin',
+        });
+        if (res.status === 401) {
+          window.location.href = '/login.html';
+          return;
+        }
         await updateFeed();
       } finally {
         syncBtn.disabled = false;
@@ -371,26 +457,40 @@ function initApp() {
 
     const delScrobbleBtn = e.target.closest('.js-delete-scrobble');
     if (delScrobbleBtn) {
+      if (!currentUser) {
+        window.location.href = '/login.html';
+        return;
+      }
       if (delScrobbleBtn.dataset.deleting === '1') return;
-      delScrobbleBtn.dataset.deleting = '1';
 
       const targetIdx = Number(delScrobbleBtn.dataset.index);
       const targetEntry = Array.isArray(store.latestData?.history)
         ? store.latestData.history[targetIdx]
         : null;
-      const username = store.latestData?.lastfmUsername || 'NSWER4';
-      const lfmLibUrl = buildLastFmLibraryTrackUrl(
-        username,
-        targetEntry?.artist,
-        targetEntry?.normalizedTitle
-      );
+      if (!Number.isInteger(targetIdx) || targetIdx < 0 || !targetEntry) return;
+
+      delScrobbleBtn.dataset.deleting = '1';
+
+      const username = store.latestData?.lastfmUsername || null;
+      const lfmLibUrl = username
+        ? buildLastFmLibraryTrackUrl(username, targetEntry.artist, targetEntry.normalizedTitle)
+        : null;
 
       if (lfmLibUrl) {
         window.open(lfmLibUrl, '_blank', 'noopener,noreferrer');
       }
 
-      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, { method: 'DELETE' })
-        .then((res) => (res.ok ? updateFeed() : null))
+      fetch(`/api/scrobbles/${encodeURIComponent(targetIdx)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      })
+        .then((res) => {
+          if (res.status === 401) {
+            window.location.href = '/login.html';
+            return null;
+          }
+          return res.ok ? updateFeed() : null;
+        })
         .finally(() => {
           delScrobbleBtn.dataset.deleting = '0';
         });
@@ -405,6 +505,7 @@ function initApp() {
       targetTitle: btn.dataset.targetTitle,
       targetArtist: btn.dataset.targetArtist,
       targetAlbum: btn.dataset.targetAlbum,
+      targetAlbumArtist: btn.dataset.targetAlbumArtist,
     });
   });
 
@@ -424,21 +525,29 @@ function initApp() {
 
   const urlParams = new URLSearchParams(window.location.search);
   const oauthProvider = urlParams.get('oauth');
+  const oauthError = urlParams.get('oauth_error');
+  const isWelcome = urlParams.get('welcome') === '1';
 
-  fetchCurrentUser().then(() => {
-    if (oauthProvider) {
+  fetchCurrentUser().then(async (user) => {
+    await Promise.all([fetchOverrides(), fetchPlaylists()]);
+    await updateFeed();
+
+    if (oauthProvider || oauthError || (isWelcome && user)) {
       window.history.replaceState({}, '', '/');
       if (store.byokModalInstance) {
         store.byokModalInstance.show();
       }
-      fetchPlaylists();
-      updateFeed();
+      if (oauthError) {
+        setByokFeedback(formatOAuthErrorMessage(oauthError), true);
+      } else if (oauthProvider) {
+        setByokFeedback(
+          `${oauthProvider === 'spotify' ? 'Spotify' : 'Last.fm'} connected successfully.`,
+          false
+        );
+      }
     }
   });
 
-  fetchOverrides();
-  fetchPlaylists();
-  updateFeed();
   setInterval(updateFeed, 5000);
   setInterval(tickHeroProgress, 1000);
 }

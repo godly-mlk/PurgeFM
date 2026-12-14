@@ -11,16 +11,16 @@
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="/css/style.css" />
   <style>
-    /* Subtle visual polish for modals & scope selector */
+    /* Glassmorphism modal sections & scope selector */
     .rule-section-box {
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px solid var(--border-color);
-      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-glass);
+      border-radius: 12px;
       padding: 0.85rem 0.95rem;
     }
     .rule-section-box.target-box {
-      background: rgba(236, 72, 153, 0.035);
-      border-color: rgba(236, 72, 153, 0.25);
+      background: rgba(56, 189, 248, 0.05);
+      border-color: rgba(56, 189, 248, 0.28);
     }
     .rule-section-kicker {
       font-family: 'JetBrains Mono', monospace;
@@ -35,7 +35,7 @@
       justify-content: space-between;
     }
     .rule-section-box.target-box .rule-section-kicker {
-      color: var(--pink-accent);
+      color: var(--cyan-accent);
     }
     .rule-arrow-divider {
       display: flex;
@@ -49,23 +49,23 @@
       width: 24px;
       height: 24px;
       border-radius: 999px;
-      background: var(--bg-card, #161822);
-      border: 1px solid rgba(236, 72, 153, 0.35);
-      color: var(--pink-accent);
+      background: rgba(11, 18, 28, 0.95);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      color: var(--mint-accent);
       font-size: 0.75rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
     }
     .scope-toggle-group {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 0.4rem;
-      background: rgba(0, 0, 0, 0.25);
+      background: rgba(5, 9, 15, 0.55);
       padding: 0.25rem;
-      border-radius: 8px;
-      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      border: 1px solid var(--border-glass);
     }
     .scope-toggle-btn {
       border: 0;
@@ -74,18 +74,18 @@
       font-size: 0.76rem;
       font-weight: 600;
       padding: 0.38rem 0.6rem;
-      border-radius: 6px;
+      border-radius: 7px;
       transition: all 0.15s ease;
     }
     .scope-toggle-btn.active {
-      background: rgba(236, 72, 153, 0.16);
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(52, 211, 153, 0.14) 100%);
       color: #fff;
-      box-shadow: inset 0 0 0 1px rgba(236, 72, 153, 0.45);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
     }
     .byok-tip-callout {
-      background: rgba(245, 158, 11, 0.08);
-      border: 1px solid rgba(245, 158, 11, 0.25);
-      color: #fbbf24;
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.26);
+      color: #6ee7b7;
       border-radius: 8px;
       padding: 0.55rem 0.7rem;
       font-size: 0.74rem;
@@ -99,24 +99,28 @@
     <div class="container main-container d-flex justify-content-between align-items-center gap-3">
       <div class="d-flex align-items-center gap-4">
         <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2" href="/">
-          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--pink-accent);" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
+            <svg class="anon-mask-svg" viewBox="0 0 64 64" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path
-                d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
+                d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
                 fill="currentColor"
-                fill-opacity="0.16"
+                fill-opacity="0.18"
                 stroke="currentColor"
-                stroke-width="2.6"
+                stroke-width="2.4"
                 stroke-linejoin="round"
               />
-              <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-              <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
-              <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
-              <path d="M32 23.5V34.5M29.2 35.5C30.3 36.4 33.7 36.4 34.8 35.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
-              <path d="M23.5 44.5C27.8 47.5 36.2 47.5 40.5 44.5" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
-              <path d="M28.5 49.5C30.6 51.2 33.4 51.2 35.5 49.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+              <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+              <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+              <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+              <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+              <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+              <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+              <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+              <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+              <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
             </svg>
           </span>
           <span>Purge<span>FM</span></span>
@@ -132,7 +136,7 @@
       </div>
 
       <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)" style="border-color: rgba(236, 72, 153, 0.35);">
+        <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)" style="border-color: rgba(56, 189, 248, 0.35);">
           <span class="mono-tag">API</span> Keys
         </button>
 
@@ -154,7 +158,7 @@
 
         <div class="status-badge">
           <span id="status-dot" class="pulse-dot"></span>
-          <span id="status-text">LIVE · 10S</span>
+          <span id="status-text">LIVE · 5S</span>
         </div>
       </div>
     </div>
@@ -169,20 +173,27 @@
         <div class="d-flex align-items-center gap-3 flex-grow-1 overflow-hidden">
           <div id="hero-cover-wrap" class="hero-cover-wrap">
             <div class="hero-cover-placeholder" aria-hidden="true">
-              <svg viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg class="anon-mask-svg" viewBox="0 0 64 64" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path
-                  d="M32 6C20.5 6 13 13.8 13 24.5C13 31.2 15.2 36.8 16.5 41.2C17.8 45.6 22.4 55 32 58C41.6 55 46.2 45.6 47.5 41.2C48.8 36.8 51 31.2 51 24.5C51 13.8 43.5 6 32 6Z"
+                  d="M32 4.5C20.2 4.5 12.2 12.4 12.2 23.6C12.2 29.4 13.7 34.4 15.6 39.2C17.8 44.8 22.1 51.8 27.6 56.4C29.4 57.9 30.8 59.5 32 59.5C33.2 59.5 34.6 57.9 36.4 56.4C41.9 51.8 46.2 44.8 48.4 39.2C50.3 34.4 51.8 29.4 51.8 23.6C51.8 12.4 43.8 4.5 32 4.5Z"
                   fill="currentColor"
-                  fill-opacity="0.16"
+                  fill-opacity="0.18"
                   stroke="currentColor"
-                  stroke-width="2.6"
+                  stroke-width="2.4"
                   stroke-linejoin="round"
                 />
-                <path d="M18.5 23.5C21.5 20.5 26.2 20.5 29.2 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-                <path d="M45.5 23.5C42.5 20.5 37.8 20.5 34.8 23" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-                <path d="M19.5 26.5C22.2 25 26.2 25.2 28.8 27.2C26.2 28.8 22.2 28.6 19.5 26.5Z" fill="currentColor" />
-                <path d="M44.5 26.5C41.8 25 37.8 25.2 35.2 27.2C37.8 28.8 41.8 28.6 44.5 26.5Z" fill="currentColor" />
-                <path d="M32 38.5C28.5 37.2 23.5 37.6 19.5 40.5C23.5 40.8 28.2 40.3 32 39.2C35.8 40.3 40.5 40.8 44.5 40.5C40.5 37.6 35.5 37.2 32 38.5Z" fill="currentColor" />
+                <path d="M17.2 17.5C21.5 13.8 26.8 12.5 32 12.5C37.2 12.5 42.5 13.8 46.8 17.5" stroke="currentColor" stroke-width="1.3" stroke-opacity="0.45" stroke-linecap="round" />
+                <path d="M16.2 31.5C18.5 34.8 21.8 36.6 25.2 37.2M47.8 31.5C45.5 34.8 42.2 36.6 38.8 37.2" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.5" stroke-linecap="round" />
+                <path d="M17.2 22.4C20.2 18.8 25.4 18.6 29.2 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M46.8 22.4C43.8 18.8 38.6 18.6 34.8 21.6" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" />
+                <path d="M18.4 25.6C21.4 23.8 25.8 24.0 28.6 26.2C25.8 27.9 21.4 27.8 18.4 25.6Z" fill="currentColor" />
+                <path d="M45.6 25.6C42.6 23.8 38.2 24.0 35.4 26.2C38.2 27.9 42.6 27.8 45.6 25.6Z" fill="currentColor" />
+                <ellipse cx="21.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <ellipse cx="42.5" cy="31.2" rx="2.6" ry="1.4" fill="currentColor" fill-opacity="0.22" />
+                <path d="M32 22.2V34.6M29.4 35.2C30.5 36.1 33.5 36.1 34.6 35.2" stroke="currentColor" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M32 38.6C28.8 36.8 23.6 37.2 20.4 39.8C18.8 41.1 17.6 40.4 17.4 38.8C17.2 41.6 19.4 43.2 22.4 42.4C26.2 41.4 29.4 40.3 32 39.6C34.6 40.3 37.8 41.4 41.6 42.4C44.6 43.2 46.8 41.6 46.6 38.8C46.4 40.4 45.2 41.1 43.6 39.8C40.4 37.2 35.2 36.8 32 38.6Z" fill="currentColor" />
+                <path d="M23.2 44.2C27.6 47.4 36.4 47.4 40.8 44.2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                <path d="M29.4 48.6L32 56.8L34.6 48.6C33.0 49.3 31.0 49.3 29.4 48.6Z" fill="currentColor" />
               </svg>
             </div>
           </div>
@@ -282,7 +293,7 @@
               ↻ Refresh
             </button>
           </div>
-          <div class="p-2 border-bottom" style="border-color: var(--border-color) !important;">
+          <div class="p-2 border-bottom" style="border-color: var(--border-glass) !important;">
             <input
               type="text"
               id="playlist-search-input"
@@ -344,7 +355,7 @@
   <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-        <div class="modal-header border-secondary-subtle">
+        <div class="modal-header" style="border-color: var(--border-glass);">
           <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">New Custom Rule</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
@@ -405,8 +416,8 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer border-secondary-subtle">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <div class="modal-footer" style="border-color: var(--border-glass);">
+          <button type="button" class="btn btn-sm btn-deck-ghost" data-bs-dismiss="modal">Cancel</button>
           <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-rule">Save Rule</button>
         </div>
       </div>
@@ -417,7 +428,7 @@
   <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-        <div class="modal-header border-secondary-subtle">
+        <div class="modal-header" style="border-color: var(--border-glass);">
           <h5 class="modal-title fw-bold fs-6">Personal API Keys (BYOK)</h5>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
@@ -456,13 +467,13 @@
             </div>
           </div>
 
-          <div class="p-3 rounded" style="background: var(--bg-body); border: 1px solid var(--border-color);">
+          <div class="p-3 rounded-3" style="background: rgba(5, 9, 15, 0.55); border: 1px solid var(--border-glass);">
             <div class="small fw-bold text-white mb-2">OAuth Connections</div>
             <div class="d-flex flex-wrap gap-2">
-              <a href="/oauth/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-spotify" style="border-color: rgba(30, 215, 96, 0.35);">
+              <a href="/oauth/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-spotify" style="border-color: rgba(52, 211, 153, 0.4);">
                 Connect Spotify
               </a>
-              <a href="/oauth/lastfm/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-lastfm" style="border-color: rgba(213, 16, 7, 0.4);">
+              <a href="/oauth/lastfm/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-lastfm" style="border-color: rgba(56, 189, 248, 0.4);">
                 Connect Last.fm
               </a>
             </div>
@@ -474,8 +485,8 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer border-secondary-subtle">
-          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+        <div class="modal-footer" style="border-color: var(--border-glass);">
+          <button type="button" class="btn btn-sm btn-deck-ghost" data-bs-dismiss="modal">Close</button>
           <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-byok">Save Keys</button>
         </div>
       </div>
@@ -540,8 +551,8 @@
       btnTrack?.addEventListener('click', () => setRuleScope('track'));
       btnArtist?.addEventListener('click', () => setRuleScope('artist'));
 
-      // Sync toggle state whenever modal opens (e.g., editing an existing artist-only rule)
-      overrideModal?.addEventListener('shown.bs.modal', () => {
+      // Sync toggle state right before modal opens so inputs never flicker
+      overrideModal?.addEventListener('show.bs.modal', () => {
         savedMatchTitle = matchTitleInput.value || '';
         savedTargetTitle = targetTitleInput.value || '';
         savedTargetAlbum = targetAlbumInput.value || '';
