@@ -27,6 +27,7 @@ function renderHeroFallbackCover() {
   return `
     <div
       class="hero-cover-placeholder d-flex align-items-center justify-content-center w-100 h-100"
+      style="margin: auto; overflow: visible;"
       aria-hidden="true"
     >
       ${GUY_FAWKES_SVG}
