@@ -224,19 +224,36 @@ export async function deleteOverride(id) {
   return true;
 }
 
-// Evaluates rules in order; at least one match criterion must be defined.
+/**
+ * Finds the best matching custom override rule for a track.
+ * Prioritizes exact (title + artist) rules over artist-only or title-only wildcard rules.
+ * @param {string} originalTitle
+ * @param {string} originalArtist
+ * @returns {Object|null}
+ */
 export function findMatchingOverride(originalTitle, originalArtist) {
   const rules = getAllOverrides();
   const normTitle = canonicalizeKey(originalTitle);
   const normArtist = canonicalizeKey(originalArtist);
 
+  if (!normTitle && !normArtist) return null;
+
+  // 1. Specific match: both matchTitle and matchArtist are defined and match
+  const exactTrackRule = rules.find((rule) => {
+    const ruleTitle = canonicalizeKey(rule.matchTitle);
+    const ruleArtist = canonicalizeKey(rule.matchArtist);
+    return Boolean(ruleTitle && ruleArtist) && ruleTitle === normTitle && ruleArtist === normArtist;
+  });
+  if (exactTrackRule) return exactTrackRule;
+
+  // 2. Wildcard match: artist-only or title-only rule
   return (
     rules.find((rule) => {
       const ruleTitle = canonicalizeKey(rule.matchTitle);
       const ruleArtist = canonicalizeKey(rule.matchArtist);
       const titleMatches = !ruleTitle || ruleTitle === normTitle;
       const artistMatches = !ruleArtist || ruleArtist === normArtist;
-      return (ruleTitle || ruleArtist) && titleMatches && artistMatches;
+      return Boolean(ruleTitle || ruleArtist) && titleMatches && artistMatches;
     }) || null
   );
 }

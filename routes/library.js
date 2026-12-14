@@ -12,6 +12,8 @@ import {
   extractEnglishFromBilingual,
 } from '../services/musicbrainz.js';
 
+import { cleanStr } from '../services/credentials.js';
+
 const DEFAULT_USER_ID = 'default';
 
 async function loadUserCredentials(req, credentialsService) {
@@ -35,9 +37,10 @@ function previewNormalizePlaylistTrack(track) {
     : '';
 
   return {
-    title: override?.targetTitle || formatToHyphenStyle(extractedTitle),
-    artist: override?.targetArtist || extractedArtist,
-    album: override?.targetAlbum || (extractedAlbum ? formatToHyphenStyle(extractedAlbum) : ''),
+    title: cleanStr(override?.targetTitle) || formatToHyphenStyle(extractedTitle),
+    artist: cleanStr(override?.targetArtist) || extractedArtist,
+    album:
+      cleanStr(override?.targetAlbum) || (extractedAlbum ? formatToHyphenStyle(extractedAlbum) : ''),
   };
 }
 
