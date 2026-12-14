@@ -14,6 +14,20 @@ const ART_LOOKUP_TIMEOUT_MS = 6000;
 const MAX_ART_CACHE_ENTRIES = 500;
 const albumArtCache = new Map();
 
+const REMASTER_META_TAIL =
+  '(?:\\d{4}\\s+)?remaster(?:ed)?(?:\\s+(?:version|edition|mix|remaster|remastered|take|track))?';
+const REMASTER_BRACKET_RE = new RegExp(
+  `\\s*[\\(\\[][^\\)\\]]*\\b${REMASTER_META_TAIL}\\b[^\\)\\]]*[\\)\\]]`,
+  'gi'
+);
+const REMASTER_HYPHEN_TAIL_RE = new RegExp(
+  `\\s*[-–—]\\s*${REMASTER_META_TAIL}(?=\\s*(?:[\\(\\[]|$))`,
+  'gi'
+);
+const REMASTER_STANDALONE_RE = new RegExp(`\\bremaster(?:ed)?\\b`, 'gi');
+const EMPTY_BRACKETS_RE = /\(\s*\)|\[\s*\]/g;
+const TRAILING_HYPHEN_RE = /\s*[-–—]+\s*$/g;
+
 const hasKorean = (value) => KOREAN_RANGE.test(value || '');
 const artCacheKey = (artist, album) => `${(artist || '').toLowerCase()}::${album.toLowerCase()}`;
 
@@ -24,6 +38,26 @@ function setBoundedArtCache(key, value) {
     if (oldestKey !== undefined) albumArtCache.delete(oldestKey);
   }
   albumArtCache.set(key, value);
+}
+
+/**
+ * Strips "remaster" / "remastered" tags and surrounding suffixes from a track title.
+ * @param {string} title
+ * @returns {string}
+ */
+function stripRemasterTags(title) {
+  if (typeof title !== 'string' || !title.trim()) return title || '';
+
+  const cleaned = title
+    .replace(REMASTER_BRACKET_RE, ' ')
+    .replace(REMASTER_HYPHEN_TAIL_RE, ' ')
+    .replace(REMASTER_STANDALONE_RE, ' ')
+    .replace(EMPTY_BRACKETS_RE, ' ')
+    .replace(TRAILING_HYPHEN_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return cleaned || title.trim();
 }
 
 /**
@@ -137,7 +171,8 @@ async function resolveUsCatalogTitle(candidate, track) {
 }
 
 /**
- * Resolves the final title, honoring explicit overrides then auto-purging Korean titles.
+ * Resolves the final title, honoring explicit overrides then auto-purging Korean titles
+ * and stripping remaster tags.
  * @param {Object} track
  * @param {string|null} explicitTitle
  * @param {Object|null} mbMetadata
@@ -145,17 +180,19 @@ async function resolveUsCatalogTitle(candidate, track) {
  */
 async function resolveTitle(track, explicitTitle, mbMetadata) {
   if (explicitTitle) return explicitTitle;
-  if (!hasKorean(track.localizedTitle)) return track.localizedTitle;
+  if (!hasKorean(track.localizedTitle)) {
+    return stripRemasterTags(track.localizedTitle);
+  }
 
   const extracted = extractEnglishFromBilingual(track.localizedTitle);
   if (!hasKorean(extracted) && extracted !== track.localizedTitle) {
-    return formatToHyphenStyle(extracted);
+    return stripRemasterTags(formatToHyphenStyle(extracted));
   }
 
   let candidate = cleanStr(mbMetadata?.title) || track.localizedTitle;
   candidate = await resolveUsCatalogTitle(candidate, track);
   if (hasKorean(candidate)) candidate = extractEnglishFromBilingual(candidate);
-  return formatToHyphenStyle(candidate);
+  return stripRemasterTags(formatToHyphenStyle(candidate));
 }
 
 /**
