@@ -29,12 +29,11 @@ function renderFallbackMask(extraClass = '', sizePx = 28) {
   return `
     <span
       class="d-inline-flex align-items-center justify-content-center ${extraClass}"
-      style="width: ${sizePx}px; height: ${sizePx}px; border-radius: 50%; background: rgba(5, 8, 12, 0.72); border: 1px solid rgba(56, 189, 248, 0.24);"
+      style="width: ${sizePx}px; height: ${sizePx}px; aspect-ratio: 1 / 1; margin: auto; border-radius: 50%; background: rgba(5, 8, 12, 0.75); border: 1px solid rgba(56, 189, 248, 0.25); overflow: visible;"
       aria-hidden="true"
     >${GUY_FAWKES_SVG}</span>
   `;
 }
-
 
 function isHistoryItemPurged(item) {
   if (!item) return false;
