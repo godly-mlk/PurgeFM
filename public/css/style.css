@@ -92,8 +92,8 @@ body {
 .anon-mask-svg {
   display: block;
   margin: auto;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   aspect-ratio: 1 / 1;
   flex-shrink: 0;
   overflow: visible;
