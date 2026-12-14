@@ -491,11 +491,13 @@
       const btnArtist = document.getElementById('btn-scope-artist');
       const matchTitleInput = document.getElementById('rule-match-title');
       const targetTitleInput = document.getElementById('rule-target-title');
+      const targetAlbumInput = document.getElementById('rule-target-album');
       const scopeHint = document.getElementById('rule-scope-hint');
       const overrideModal = document.getElementById('overrideModal');
 
       let savedMatchTitle = '';
       let savedTargetTitle = '';
+      let savedTargetAlbum = '';
 
       function setRuleScope(mode) {
         const isArtistOnly = mode === 'artist';
@@ -505,20 +507,32 @@
         if (isArtistOnly) {
           if (matchTitleInput.value) savedMatchTitle = matchTitleInput.value;
           if (targetTitleInput.value) savedTargetTitle = targetTitleInput.value;
+          if (targetAlbumInput.value) savedTargetAlbum = targetAlbumInput.value;
+
           matchTitleInput.value = '';
           targetTitleInput.value = '';
+          targetAlbumInput.value = '';
+
           matchTitleInput.disabled = true;
           targetTitleInput.disabled = true;
+          targetAlbumInput.disabled = true;
+
           matchTitleInput.placeholder = 'Disabled (Applies to all tracks by this artist)';
           targetTitleInput.placeholder = 'Auto-purged per track';
+          targetAlbumInput.placeholder = 'Auto-purged per album';
           if (scopeHint) scopeHint.textContent = 'Artist Only (All Tracks)';
         } else {
           matchTitleInput.disabled = false;
           targetTitleInput.disabled = false;
+          targetAlbumInput.disabled = false;
+
           if (!matchTitleInput.value && savedMatchTitle) matchTitleInput.value = savedMatchTitle;
           if (!targetTitleInput.value && savedTargetTitle) targetTitleInput.value = savedTargetTitle;
+          if (!targetAlbumInput.value && savedTargetAlbum) targetAlbumInput.value = savedTargetAlbum;
+
           matchTitleInput.placeholder = 'e.g. 밤양갱 (Leave blank to match entire artist)';
           targetTitleInput.placeholder = 'e.g. Bam Yang Gang (Leave blank to auto-purge)';
+          targetAlbumInput.placeholder = 'e.g. Bam Yang Gang (Leave blank to auto-purge)';
           if (scopeHint) scopeHint.textContent = 'Track + Artist';
         }
       }
@@ -530,7 +544,10 @@
       overrideModal?.addEventListener('shown.bs.modal', () => {
         savedMatchTitle = matchTitleInput.value || '';
         savedTargetTitle = targetTitleInput.value || '';
-        const isArtistOnly = !matchTitleInput.value.trim() && Boolean(document.getElementById('rule-match-artist')?.value.trim());
+        savedTargetAlbum = targetAlbumInput.value || '';
+        const isArtistOnly =
+          !matchTitleInput.value.trim() &&
+          Boolean(document.getElementById('rule-match-artist')?.value.trim());
         setRuleScope(isArtistOnly ? 'artist' : 'track');
       });
     });
