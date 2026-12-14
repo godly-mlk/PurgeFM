@@ -167,6 +167,8 @@ function buildHistoryEntry(session) {
     artist: session.finalArtist,
     album: session.finalAlbum,
     albumArt: cleanStr(session.finalAlbumArt),
+    overridden: Boolean(session.overridden),
+    isPurged: Boolean(session.isPurged),
     scrobbledAt: new Date().toISOString(),
   };
 }

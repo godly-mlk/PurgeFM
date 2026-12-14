@@ -35,15 +35,34 @@ async function resolveUserCredentials(userId, credentialsService) {
 }
 
 /**
+ * Evaluates whether a track was purged via a matched custom rule with actual metadata changes.
+ * @param {Object} track - Raw Spotify track
+ * @param {Object} normalized - Normalized track fields
+ * @returns {boolean}
+ */
+function computeIsPurged(track, normalized) {
+  if (!normalized?.overridden) return false;
+  const origAlbum = cleanStr(track.album) || '';
+  return (
+    normalized.finalTitle !== track.localizedTitle ||
+    normalized.finalArtist !== track.localizedArtist ||
+    normalized.finalAlbum !== origAlbum
+  );
+}
+
+/**
  * Builds the dashboard Now Playing payload from a normalized track.
  * @param {Object} track - Raw Spotify track
- * @param {{ finalTitle: string, finalArtist: string, finalAlbum: string, finalAlbumArtist: string, finalAlbumArt: string|null }} normalized
+ * @param {Object} normalized - Normalized track fields
  * @returns {Object}
  */
 function buildNowPlaying(track, normalized) {
-  const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } = normalized;
+  const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt, overridden } =
+    normalized;
   return {
     isPlaying: true,
+    overridden: Boolean(overridden),
+    isPurged: computeIsPurged(track, normalized),
     albumArt: finalAlbumArt,
     originalTitle: track.localizedTitle,
     originalArtist: track.localizedArtist,
@@ -67,7 +86,8 @@ function buildNowPlaying(track, normalized) {
  * @returns {Object}
  */
 function createSession(track, normalized, trackKey) {
-  const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } = normalized;
+  const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt, overridden } =
+    normalized;
   const progressSec = (track.progressMs || 0) / 1000;
   return {
     trackKey,
@@ -79,6 +99,8 @@ function createSession(track, normalized, trackKey) {
     finalAlbum,
     finalAlbumArtist,
     finalAlbumArt,
+    overridden: Boolean(overridden),
+    isPurged: computeIsPurged(track, normalized),
     durationSec: (track.durationMs || 0) / 1000,
     maxProgressSec: progressSec,
     startedAtSec: Math.floor((Date.now() - (track.progressMs || 0)) / 1000),
@@ -88,18 +110,21 @@ function createSession(track, normalized, trackKey) {
 
 /**
  * Refreshes a live session's metadata/progress as playback continues.
+ * @param {Object} track - Raw Spotify track
  * @param {Object} session
  * @param {Object} normalized
  * @param {number} durationSec
  * @param {number} progressSec
  * @returns {void}
  */
-function refreshSession(session, normalized, durationSec, progressSec) {
+function refreshSession(track, session, normalized, durationSec, progressSec) {
   session.finalTitle = normalized.finalTitle;
   session.finalArtist = normalized.finalArtist;
   session.finalAlbum = normalized.finalAlbum;
   session.finalAlbumArtist = normalized.finalAlbumArtist;
   session.finalAlbumArt = normalized.finalAlbumArt;
+  session.overridden = Boolean(normalized.overridden);
+  session.isPurged = computeIsPurged(track, normalized);
   if (durationSec > 0) session.durationSec = durationSec;
   if (progressSec > session.maxProgressSec) session.maxProgressSec = progressSec;
 }
@@ -138,8 +163,8 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
       return;
     }
 
-    const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt } =
-      await resolveNormalizedTrack(track, creds);
+    const normalized = await resolveNormalizedTrack(track, creds);
+    const { finalTitle, finalArtist, finalAlbum, finalAlbumArtist } = normalized;
 
     const trackKey =
       cleanStr(track.trackId) ||
@@ -160,20 +185,10 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
       await finalizeActiveSession(userId, creds, finishedSession);
     }
 
-    state.latestNowPlaying = buildNowPlaying(track, {
-      finalTitle,
-      finalArtist,
-      finalAlbum,
-      finalAlbumArtist,
-      finalAlbumArt,
-    });
+    state.latestNowPlaying = buildNowPlaying(track, normalized);
 
     if (!state.activeSession) {
-      state.activeSession = createSession(
-        track,
-        { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt },
-        trackKey
-      );
+      state.activeSession = createSession(track, normalized, trackKey);
 
       if (!(state.isInitialBootPoll && isDuplicateOfLatestScrobble(state, state.activeSession))) {
         await updateNowPlaying(
@@ -191,12 +206,7 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
         );
       }
     } else {
-      refreshSession(
-        state.activeSession,
-        { finalTitle, finalArtist, finalAlbum, finalAlbumArtist, finalAlbumArt },
-        durationSec,
-        progressSec
-      );
+      refreshSession(track, state.activeSession, normalized, durationSec, progressSec);
     }
 
     state.isInitialBootPoll = false;

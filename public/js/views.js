@@ -10,6 +10,16 @@ import {
 } from './state.js';
 import { renderHeroDeck } from './hero.js';
 
+export const HISTORY_PAGE_SIZE = 20;
+
+function isHistoryItemPurged(item) {
+  if (!item) return false;
+  if (typeof item.isPurged === 'boolean') return item.isPurged;
+  const titleChanged = Boolean(item.originalTitle) && item.originalTitle !== item.normalizedTitle;
+  const artistChanged = Boolean(item.originalArtist) && item.originalArtist !== item.artist;
+  return Boolean(item.overridden && (titleChanged || artistChanged));
+}
+
 export function openOverrideModal(prefill = {}) {
   document.getElementById('rule-id').value = prefill.id || '';
   document.getElementById('overrideModalTitle').textContent = prefill.id
@@ -35,10 +45,12 @@ export function renderTrackRow({
   originalArtist,
   timeLabel,
   historyIndex = null,
+  isPurged = null,
 }) {
-  const titleChanged = originalTitle && originalTitle !== title;
-  const artistChanged = originalArtist && originalArtist !== artist;
-  const wasNormalized = titleChanged || artistChanged;
+  const titleChanged = Boolean(originalTitle) && originalTitle !== title;
+  const artistChanged = Boolean(originalArtist) && originalArtist !== artist;
+  const showPurged =
+    typeof isPurged === 'boolean' ? isPurged : Boolean(titleChanged || artistChanged);
   const badgeSource = titleChanged ? originalTitle : originalArtist;
 
   const srcTitle = originalTitle || title;
@@ -46,14 +58,15 @@ export function renderTrackRow({
   const albumHtml = album
     ? ' <span style="color: var(--text-muted);">· ' + escapeHtml(album) + '</span>'
     : '';
-  const purgedChipHtml = wasNormalized ? '<span class="purged-chip">PURGED</span>' : '';
-  const wasLineHtml = wasNormalized
-    ? '<div class="track-was-line text-truncate" title="Original: ' +
-      escapeHtml(badgeSource) +
-      '">Original: ' +
-      escapeHtml(badgeSource) +
-      '</div>'
-    : '';
+  const purgedChipHtml = showPurged ? '<span class="purged-chip">PURGED</span>' : '';
+  const wasLineHtml =
+    showPurged && badgeSource
+      ? '<div class="track-was-line text-truncate" title="Original: ' +
+        escapeHtml(badgeSource) +
+        '">Original: ' +
+        escapeHtml(badgeSource) +
+        '</div>'
+      : '';
 
   const editBtnHtml =
     '<button type="button" class="btn btn-sm row-action-btn row-action-edit js-quick-override" ' +
@@ -116,48 +129,95 @@ export function renderDashboard(data) {
   const feedEl = document.getElementById('track-feed');
   const totalEl = document.getElementById('scrobble-total');
   const purgedEl = document.getElementById('purged-total');
+  const headingEl = document.getElementById('feed-heading');
 
   renderHeroDeck(data.nowPlaying, openOverrideModal);
 
   const history = Array.isArray(data.history) ? data.history : [];
   totalEl.textContent = history.length;
 
-  const historyPurged = history.filter(
-    (item) =>
-      (item.originalTitle && item.originalTitle !== item.normalizedTitle) ||
-      (item.originalArtist && item.originalArtist !== item.artist)
-  ).length;
-  purgedEl.textContent = historyPurged;
+  const purgedCount = history.filter(isHistoryItemPurged).length;
+  purgedEl.textContent = purgedCount;
 
   if (store.currentView === 'playlist' || store.currentView === 'overrides') return;
 
-  const rows = [];
+  const filteredEntries = [];
   for (let i = 0; i < history.length; i += 1) {
     const item = history[i];
-    const itemPurged =
-      (item.originalTitle && item.originalTitle !== item.normalizedTitle) ||
-      (item.originalArtist && item.originalArtist !== item.artist);
+    const itemPurged = isHistoryItemPurged(item);
     if (store.currentView === 'all' || itemPurged) {
-      rows.push(
-        renderTrackRow({
-          albumArt: item.albumArt,
-          title: item.normalizedTitle,
-          artist: item.artist,
-          album: item.album,
-          originalTitle: item.originalTitle,
-          originalArtist: item.originalArtist,
-          timeLabel: timeAgo(item.scrobbledAt),
-          historyIndex: i,
-        })
-      );
+      filteredEntries.push({ item, originalIndex: i, itemPurged });
     }
   }
 
-  if (rows.length === 0) {
-    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>No scrobbles yet. Tracks appear here automatically once you listen past 50% and finish or skip.</div></div>`;
-  } else {
-    feedEl.innerHTML = rows.join('');
+  const totalFiltered = filteredEntries.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / HISTORY_PAGE_SIZE));
+  const rawOffset = Math.max(0, Number(store.historyPageOffset || 0));
+  const maxOffset = Math.max(0, (totalPages - 1) * HISTORY_PAGE_SIZE);
+  const safeOffset = Math.min(rawOffset, maxOffset);
+  store.historyPageOffset = safeOffset;
+
+  const currentPage = Math.floor(safeOffset / HISTORY_PAGE_SIZE) + 1;
+  if (headingEl) {
+    const baseLabel = store.currentView === 'purged' ? 'Purged Tracks Only' : 'Recent Scrobbles';
+    headingEl.textContent =
+      totalPages > 1 ? `${baseLabel} (${totalFiltered} · Page ${currentPage}/${totalPages})` : baseLabel;
   }
+
+  if (totalFiltered === 0) {
+    const emptyMsg =
+      store.currentView === 'purged'
+        ? 'No custom-rule purged tracks yet. Tracks modified by a Custom Rule appear here.'
+        : 'No scrobbles yet. Tracks appear here automatically once you listen past 50% and finish or skip.';
+    feedEl.innerHTML = `<div class="p-5 text-center small" style="color: var(--text-muted);"><div class="mb-2 d-inline-flex align-items-center justify-content-center opacity-50">${GUY_FAWKES_SVG}</div><div>${emptyMsg}</div></div>`;
+    return;
+  }
+
+  const pageSlice = filteredEntries.slice(safeOffset, safeOffset + HISTORY_PAGE_SIZE);
+  const rowsHtml = pageSlice
+    .map(({ item, originalIndex, itemPurged }) =>
+      renderTrackRow({
+        albumArt: item.albumArt,
+        title: item.normalizedTitle,
+        artist: item.artist,
+        album: item.album,
+        originalTitle: item.originalTitle,
+        originalArtist: item.originalArtist,
+        timeLabel: timeAgo(item.scrobbledAt),
+        historyIndex: originalIndex,
+        isPurged: itemPurged,
+      })
+    )
+    .join('');
+
+  const hasPrev = safeOffset > 0;
+  const hasNext = safeOffset + HISTORY_PAGE_SIZE < totalFiltered;
+  const paginationHtml =
+    totalPages > 1
+      ? `
+    <div class="d-flex justify-content-between align-items-center px-3 py-3 border-top border-secondary border-opacity-25">
+      <button
+        type="button"
+        class="btn btn-sm btn-deck-ghost js-history-page"
+        data-offset="${Math.max(0, safeOffset - HISTORY_PAGE_SIZE)}"
+        ${hasPrev ? '' : 'disabled'}
+      >← Prev</button>
+
+      <span class="mono-subtext">
+        ${safeOffset + 1}–${Math.min(safeOffset + pageSlice.length, totalFiltered)} / ${totalFiltered}
+      </span>
+
+      <button
+        type="button"
+        class="btn btn-sm btn-deck-ghost js-history-page"
+        data-offset="${safeOffset + HISTORY_PAGE_SIZE}"
+        ${hasNext ? '' : 'disabled'}
+      >Next →</button>
+    </div>
+  `
+      : '';
+
+  feedEl.innerHTML = rowsHtml + paginationHtml;
 }
 
 export function renderPlaylistsSidebar() {
@@ -179,7 +239,6 @@ export function renderPlaylistsSidebar() {
   listEl.innerHTML = filtered
     .map((pl) => {
       const ownerHtml = pl.owner ? ' · ' + escapeHtml(pl.owner) : '';
-      // Avoid emitting an empty src attribute when a playlist has no artwork URL.
       const coverHtml = pl.image
         ? `<img src="${escapeHtml(pl.image)}" class="playlist-cover" alt="" />`
         : `<div class="playlist-cover d-inline-flex align-items-center justify-content-center opacity-25" aria-hidden="true">${GUY_FAWKES_SVG}</div>`;
@@ -299,6 +358,7 @@ export function renderOverridesList() {
 
 export function setView(mode) {
   store.currentView = mode;
+  store.historyPageOffset = 0;
 
   if (mode !== 'playlist') {
     store.selectedPlaylistId = null;

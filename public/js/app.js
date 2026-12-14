@@ -354,6 +354,14 @@ function initApp() {
   });
 
   document.getElementById('track-feed').addEventListener('click', (e) => {
+    const histPageBtn = e.target.closest('.js-history-page');
+    if (histPageBtn && !histPageBtn.disabled && store.latestData) {
+      store.historyPageOffset = parseInt(histPageBtn.dataset.offset, 10) || 0;
+      renderDashboard(store.latestData);
+      document.getElementById('track-feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
     const pageBtn = e.target.closest('.js-pl-page');
     if (pageBtn && !pageBtn.disabled && store.selectedPlaylistId) {
       const nextOffset = parseInt(pageBtn.dataset.offset, 10) || 0;

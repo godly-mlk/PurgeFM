@@ -159,10 +159,19 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
     '<span class="eq-bars"><span></span><span></span><span></span><span></span></span> NOW PLAYING';
 
   const titleChanged =
-    nowPlaying.originalTitle && nowPlaying.originalTitle !== nowPlaying.normalizedTitle;
+    Boolean(nowPlaying.originalTitle) && nowPlaying.originalTitle !== nowPlaying.normalizedTitle;
   const artistChanged =
-    nowPlaying.originalArtist && nowPlaying.originalArtist !== nowPlaying.normalizedArtist;
-  const isPurged = titleChanged || artistChanged;
+    Boolean(nowPlaying.originalArtist) && nowPlaying.originalArtist !== nowPlaying.normalizedArtist;
+  const albumChanged =
+    Boolean(nowPlaying.originalAlbum) &&
+    Boolean(nowPlaying.normalizedAlbum) &&
+    nowPlaying.originalAlbum !== nowPlaying.normalizedAlbum;
+
+  // Strictly follow backend custom-rule purge flag when present
+  const isPurged =
+    typeof nowPlaying.isPurged === 'boolean'
+      ? nowPlaying.isPurged
+      : Boolean(nowPlaying.overridden && (titleChanged || artistChanged || albumChanged));
 
   purgedPillEl.classList.toggle('d-none', !isPurged);
 
@@ -177,7 +186,11 @@ export function renderHeroDeck(nowPlaying, onOpenOverrideModal) {
   }`;
 
   if (isPurged) {
-    const srcLabel = titleChanged ? nowPlaying.originalTitle : nowPlaying.originalArtist;
+    const srcLabel = titleChanged
+      ? nowPlaying.originalTitle
+      : artistChanged
+        ? nowPlaying.originalArtist
+        : nowPlaying.originalAlbum;
     originalLineEl.textContent = `Original: ${srcLabel}`;
     originalLineEl.classList.remove('d-none');
   } else {

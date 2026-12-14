@@ -4,7 +4,7 @@ import { inferOriginalFromOverrides } from './metadata.js';
 import { cleanStr } from './credentials.js';
 
 export const LOCAL_GRACE_WINDOW_MS = 120000;
-export const MAX_HISTORY = 30;
+export const MAX_HISTORY = 100;
 
 const normKey = (val) => (cleanStr(val) || '').toLowerCase();
 const trackKey = (artist, title) => `${normKey(artist)}::${normKey(title)}`;
@@ -65,23 +65,34 @@ export async function loadScrobblesFromDb(userId) {
   if (!isDbEnabled()) return [];
   try {
     const { rows } = await query(
-      `SELECT id, track_id, original_title, normalized_title, artist, album, album_art, scrobbled_at
+      `SELECT id, track_id, original_title, normalized_title, original_artist, artist, album, album_art, scrobbled_at
        FROM scrobbles
        WHERE user_id = $1
        ORDER BY scrobbled_at DESC, id DESC
        LIMIT $2`,
       [String(userId), MAX_HISTORY]
     );
-    return rows.map((r) => ({
-      dbId: r.id,
-      trackId: cleanStr(r.track_id),
-      originalTitle: r.original_title,
-      normalizedTitle: r.normalized_title,
-      artist: r.artist,
-      album: cleanStr(r.album) || '',
-      albumArt: cleanStr(r.album_art),
-      scrobbledAt: new Date(r.scrobbled_at).toISOString(),
-    }));
+    return rows.map((r) => {
+      const inferred = inferOriginalFromOverrides(r.normalized_title, r.artist, r.album || '');
+      const hasChanged =
+        (r.original_title && r.original_title !== r.normalized_title) ||
+        (r.original_artist && r.original_artist !== r.artist);
+      const isPurged = Boolean(inferred && hasChanged);
+
+      return {
+        dbId: r.id,
+        trackId: cleanStr(r.track_id),
+        originalTitle: r.original_title,
+        normalizedTitle: r.normalized_title,
+        originalArtist: r.original_artist || r.artist,
+        artist: r.artist,
+        album: cleanStr(r.album) || '',
+        albumArt: cleanStr(r.album_art),
+        overridden: Boolean(inferred),
+        isPurged,
+        scrobbledAt: new Date(r.scrobbled_at).toISOString(),
+      };
+    });
   } catch (err) {
     console.warn('[WARN] Failed to load scrobbles from PostgreSQL:', err.message);
     return [];
@@ -156,21 +167,32 @@ function buildMergedEntry(item, matchedPrev) {
     normAlbum || matchedPrev?.album || ''
   );
 
+  const originalTitle =
+    matchedPrev?.originalTitle && matchedPrev.originalTitle !== normTitle
+      ? matchedPrev.originalTitle
+      : inferred?.originalTitle || cleanStr(item.originalTitle) || normTitle;
+  const originalArtist =
+    matchedPrev?.originalArtist && matchedPrev.originalArtist !== normArtist
+      ? matchedPrev.originalArtist
+      : inferred?.originalArtist || normArtist;
+
+  const hasChanged = originalTitle !== normTitle || originalArtist !== normArtist;
+  const isPurged =
+    typeof matchedPrev?.isPurged === 'boolean'
+      ? matchedPrev.isPurged
+      : Boolean(inferred && hasChanged);
+
   return {
     dbId: matchedPrev?.dbId ?? null,
     trackId: matchedPrev?.trackId ?? null,
-    originalTitle:
-      matchedPrev?.originalTitle && matchedPrev.originalTitle !== normTitle
-        ? matchedPrev.originalTitle
-        : inferred?.originalTitle || cleanStr(item.originalTitle) || normTitle,
+    originalTitle,
     normalizedTitle: normTitle,
-    originalArtist:
-      matchedPrev?.originalArtist && matchedPrev.originalArtist !== normArtist
-        ? matchedPrev.originalArtist
-        : inferred?.originalArtist || normArtist,
+    originalArtist,
     artist: normArtist,
     album: normAlbum || matchedPrev?.album || '',
     albumArt: cleanStr(item.albumArt) || matchedPrev?.albumArt || null,
+    overridden: Boolean(matchedPrev?.overridden || inferred),
+    isPurged,
     scrobbledAt: item.scrobbledAt || new Date().toISOString(),
   };
 }
