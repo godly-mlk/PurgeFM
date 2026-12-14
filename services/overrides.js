@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { query, isDbEnabled } from '../db/index.js';
+import { cleanStr } from './credentials.js';
 
 const DATA_DIR = path.resolve('data');
 const OVERRIDES_FILE = path.join(DATA_DIR, 'overrides.json');
@@ -9,8 +10,9 @@ const DEFAULT_USER_ID = 'default';
 
 let overridesCache = [];
 
+// Rule fields are stored as non-null strings, so empty strings replace nulls.
 function normalizeText(value) {
-  return typeof value === 'string' ? value.trim() : value == null ? '' : String(value).trim();
+  return cleanStr(value) ?? cleanStr(String(value ?? '')) ?? '';
 }
 
 function canonicalizeKey(value) {

@@ -1,4 +1,8 @@
 import crypto from 'crypto';
+import { cleanStr } from './credentials.js';
+
+// Lowercased, trimmed key used for scrobble matching/deduplication.
+const matchKey = (val) => (cleanStr(val) || '').toLowerCase();
 
 const LASTFM_API_URL = 'https://ws.audioscrobbler.com/2.0/';
 const REQUEST_TIMEOUT_MS = 8000;
@@ -119,8 +123,8 @@ export async function scrobbleTrack(
     throw new Error('Last.fm API key or session key is missing');
   }
 
-  const cleanArtist = (artist || '').trim().toLowerCase();
-  const cleanTrack = (track || '').trim().toLowerCase();
+  const cleanArtist = matchKey(artist);
+  const cleanTrack = matchKey(track);
   const normalizedTs = Math.floor(timestampSec || Date.now() / 1000);
   const userScope = userId ?? sessionKey.slice(-10);
   const dedupeKey = `${userScope}::${cleanArtist}::${cleanTrack}`;

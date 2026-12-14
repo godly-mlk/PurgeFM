@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
+import { cleanStr } from './credentials.js';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -25,11 +26,8 @@ async function verifyPassword(password, storedHash) {
 export function createUsersService(db) {
   return {
     async createUser({ username, displayName, password }) {
-      const cleanUsername = typeof username === 'string' ? username.trim() : '';
-      const cleanDisplayName =
-        typeof displayName === 'string' && displayName.trim()
-          ? displayName.trim()
-          : cleanUsername;
+      const cleanUsername = cleanStr(username) || '';
+      const cleanDisplayName = cleanStr(displayName) || cleanUsername;
       const rawPassword = typeof password === 'string' ? password : '';
 
       // Enforce non-empty credentials and minimum length before touching the database.
@@ -72,7 +70,7 @@ export function createUsersService(db) {
 
     // Return only safe account fields after login so session payloads stay minimal.
     async verifyCredentials({ username, password }) {
-      const cleanUsername = typeof username === 'string' ? username.trim() : '';
+      const cleanUsername = cleanStr(username) || '';
       if (!cleanUsername || typeof password !== 'string' || !password) {
         return null;
       }
@@ -109,10 +107,7 @@ export function createUsersService(db) {
     },
 
     async updateUserById(userId, patch = {}) {
-      const nextDisplayName =
-        typeof patch.displayName === 'string' && patch.displayName.trim()
-          ? patch.displayName.trim()
-          : null;
+      const nextDisplayName = cleanStr(patch.displayName);
 
       // COALESCE keeps existing values intact when a PATCH payload omits a field.
       const { rows } = await db.query(
