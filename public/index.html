@@ -1,559 +1,974 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en" data-bs-theme="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PurgeFM · Auto-Scrobble Dashboard</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-  <link rel="stylesheet" href="/css/style.css" />
-  <style>
-    /* Glassmorphism modal sections & scope selector */
-    .rule-section-box {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--border-glass);
-      border-radius: 12px;
-      padding: 0.85rem 0.95rem;
-    }
-    .rule-section-box.target-box {
-      background: rgba(56, 189, 248, 0.05);
-      border-color: rgba(56, 189, 248, 0.28);
-    }
-    .rule-section-kicker {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.68rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-      margin-bottom: 0.6rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .rule-section-box.target-box .rule-section-kicker {
-      color: var(--cyan-accent);
-    }
-    .rule-arrow-divider {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: -0.35rem 0;
-      position: relative;
-      z-index: 2;
-    }
-    .rule-arrow-badge {
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      background: rgba(11, 18, 28, 0.95);
-      border: 1px solid rgba(56, 189, 248, 0.42);
-      color: var(--mint-accent);
-      font-size: 0.75rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
-    }
-    .scope-toggle-group {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.4rem;
-      background: rgba(5, 9, 15, 0.55);
-      padding: 0.25rem;
-      border-radius: 10px;
-      border: 1px solid var(--border-glass);
-    }
-    .scope-toggle-btn {
-      border: 0;
-      background: transparent;
-      color: var(--text-secondary);
-      font-size: 0.76rem;
-      font-weight: 600;
-      padding: 0.38rem 0.6rem;
-      border-radius: 7px;
-      transition: all 0.15s ease;
-    }
-    .scope-toggle-btn.active {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(52, 211, 153, 0.14) 100%);
-      color: #fff;
-      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
-    }
-    .byok-tip-callout {
-      background: rgba(52, 211, 153, 0.08);
-      border: 1px solid rgba(52, 211, 153, 0.26);
-      color: #6ee7b7;
-      border-radius: 8px;
-      padding: 0.55rem 0.7rem;
-      font-size: 0.74rem;
-      line-height: 1.4;
-    }
-  </style>
-</head>
-<body>
-  <!-- Top command navigation bar -->
-  <nav class="top-navbar sticky-top" aria-label="Primary navigation">
-    <div class="container main-container d-flex justify-content-between align-items-center gap-3">
-      <div class="d-flex align-items-center gap-4">
-        <a class="navbar-brand m-0 d-inline-flex align-items-center gap-2" href="/">
-          <span class="anon-mask-icon d-inline-flex align-items-center justify-content-center" style="color: var(--cyan-accent);" aria-hidden="true">
-            <svg class="anon-mask-svg" viewBox="0 0 120 120" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="60" cy="60" r="55" stroke="currentColor" stroke-width="5.5" />
-              <circle cx="60" cy="60" r="46" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.7" />
-              <circle cx="60" cy="60" r="43" fill="#05080c" />
-              <path
-                d="M60 19C43.5 19 33.5 28.5 33.5 42.5C33.5 49.5 35.2 55.8 37.8 62.5C40.8 70.2 46.2 79.5 53.8 86.2C56.8 88.8 58.6 92 60 94C61.4 92 63.2 88.8 66.2 86.2C73.8 79.5 79.2 70.2 82.2 62.5C84.8 55.8 86.5 49.5 86.5 42.5C86.5 28.5 76.5 19 60 19Z"
-                fill="#f1f7fc"
-              />
-              <path d="M57.5 36.5L53.5 64.5C51.8 65.2 50.6 64.2 51.2 62.2L54.8 36.5H57.5Z" fill="#05080c" />
-              <path d="M41.5 56.5C44.5 63.5 48.5 69.5 53.5 74.5C47.5 71.5 42.5 65.5 39.5 58.5L41.5 56.5Z" fill="#05080c" />
-              <path d="M38.5 38.5C43.5 33.5 51.5 33.5 56.5 37.5C51.2 36.5 44.2 36.8 38.5 38.5Z" fill="#05080c" />
-              <path d="M81.5 38.5C76.5 33.5 68.5 33.5 63.5 37.5C68.8 36.5 75.8 36.8 81.5 38.5Z" fill="#05080c" />
-              <path d="M40.5 44.5C45.2 41.2 52.2 41.5 56.2 44.8C52.2 47.8 45.2 47.6 40.5 44.5Z" fill="#05080c" />
-              <path d="M79.5 44.5C74.8 41.2 67.8 41.5 63.8 44.8C67.8 47.8 74.8 47.6 79.5 44.5Z" fill="#05080c" />
-              <path d="M60 63.5C54.5 60.5 46.5 61.2 41.2 65.2C38.6 67.2 37.2 65.5 37.8 62.8C36.8 67.5 40.2 70.5 45.2 69.2C50.8 67.8 55.8 66.2 60 65.5C64.2 66.2 69.2 67.8 74.8 69.2C79.8 70.5 83.2 67.5 82.2 62.8C82.8 65.5 81.4 67.2 78.8 65.2C73.5 61.2 65.5 60.5 60 63.5Z" fill="#05080c" />
-              <path d="M46.5 72.5C53.8 77.5 66.2 77.5 73.5 72.5C66.2 79.2 53.8 79.2 46.5 72.5Z" fill="#05080c" />
-              <path d="M55.5 79.5L60 91.5L64.5 79.5C61.8 81.2 58.2 81.2 55.5 79.5Z" fill="#05080c" />
-            </svg>
-          </span>
-          <span>Purge<span>FM</span></span>
-        </a>
-
-        <div class="d-flex align-items-center gap-1">
-          <a href="#" class="nav-link-custom active" id="tab-all">Recent Scrobbles</a>
-          <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
-          <a href="#" class="nav-link-custom" id="tab-overrides">
-            Custom Rules <span id="override-count-badge" class="nav-counter ms-1">0</span>
-          </a>
-        </div>
-      </div>
-
-      <div class="d-flex align-items-center gap-2">
-        <button type="button" class="btn btn-sm btn-deck-ghost" id="btn-byok-keys" title="Configure personal API keys (BYOK)" style="border-color: rgba(56, 189, 248, 0.35);">
-          <span class="mono-tag">API</span> Keys
-        </button>
-
-        <div id="guest-auth-links" class="d-inline-flex align-items-center gap-2">
-          <a href="/login.html" class="btn btn-sm btn-deck-ghost px-3" id="btn-login-link">
-            Log In
-          </a>
-          <a href="/signup.html" class="btn btn-sm btn-pink px-3" id="btn-signup-link">
-            Sign Up
-          </a>
-        </div>
-
-        <div id="user-account-badge" class="d-none align-items-center gap-2">
-          <span id="nav-user-display" class="small fw-semibold text-white"></span>
-          <button type="button" class="btn btn-sm btn-deck-ghost py-0 px-2" id="btn-logout" style="font-size: 0.72rem;">
-            Log Out
-          </button>
-        </div>
-
-        <div class="status-badge">
-          <span id="status-dot" class="pulse-dot"></span>
-          <span id="status-text">LIVE · 5S</span>
-        </div>
-      </div>
-    </div>
-  </nav>
-
-  <!-- Main Now Playing & Scrobble Workspace -->
-  <main class="container main-container py-4">
-    <!-- Hero Now Playing Card -->
-    <section id="now-playing-deck" class="hero-deck mb-3" aria-label="Now playing">
-      <div id="hero-ambient-bg" class="hero-ambient-bg"></div>
-      <div class="hero-deck-inner">
-        <div class="d-flex align-items-center gap-3 flex-grow-1 overflow-hidden">
-          <div id="hero-cover-wrap" class="hero-cover-wrap">
-            <div class="hero-cover-placeholder" aria-hidden="true">
-              <svg class="anon-mask-svg" viewBox="0 0 120 120" width="44" height="44" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="60" cy="60" r="55" stroke="currentColor" stroke-width="5.5" />
-                <circle cx="60" cy="60" r="46" stroke="currentColor" stroke-width="2.5" stroke-opacity="0.7" />
-                <circle cx="60" cy="60" r="43" fill="#05080c" />
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurgeFM · Auto-Scrobble Dashboard</title>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      as="style"
+      crossorigin
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
+    />
+    <link rel="stylesheet" href="/css/style.css" />
+    <style>
+      /* Glassmorphism modal sections & scope selector */
+      .rule-section-box {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid var(--border-glass);
+        border-radius: 12px;
+        padding: 0.85rem 0.95rem;
+      }
+      .rule-section-box.target-box {
+        background: rgba(56, 189, 248, 0.05);
+        border-color: rgba(56, 189, 248, 0.28);
+      }
+      .rule-section-kicker {
+        font-family: "JetBrains Mono", monospace;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-bottom: 0.6rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .rule-section-box.target-box .rule-section-kicker {
+        color: var(--cyan-accent);
+      }
+      .rule-arrow-divider {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: -0.35rem 0;
+        position: relative;
+        z-index: 2;
+      }
+      .rule-arrow-badge {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        background: rgba(11, 18, 28, 0.95);
+        border: 1px solid rgba(56, 189, 248, 0.42);
+        color: var(--mint-accent);
+        font-size: 0.75rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+      }
+      .scope-toggle-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.4rem;
+        background: rgba(5, 9, 15, 0.55);
+        padding: 0.25rem;
+        border-radius: 10px;
+        border: 1px solid var(--border-glass);
+      }
+      .scope-toggle-btn {
+        border: 0;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 0.76rem;
+        font-weight: 600;
+        padding: 0.38rem 0.6rem;
+        border-radius: 7px;
+        transition: all 0.15s ease;
+      }
+      .scope-toggle-btn.active {
+        background: linear-gradient(
+          135deg,
+          rgba(56, 189, 248, 0.2) 0%,
+          rgba(52, 211, 153, 0.14) 100%
+        );
+        color: #fff;
+        box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+      }
+      .byok-tip-callout {
+        background: rgba(52, 211, 153, 0.08);
+        border: 1px solid rgba(52, 211, 153, 0.26);
+        color: #6ee7b7;
+        border-radius: 8px;
+        padding: 0.55rem 0.7rem;
+        font-size: 0.74rem;
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Top command navigation bar -->
+    <nav class="top-navbar sticky-top" aria-label="Primary navigation">
+      <div
+        class="container main-container d-flex justify-content-between align-items-center gap-3"
+      >
+        <div class="d-flex align-items-center gap-4">
+          <a
+            class="navbar-brand m-0 d-inline-flex align-items-center gap-2"
+            href="/"
+          >
+            <span
+              class="anon-mask-icon d-inline-flex align-items-center justify-content-center"
+              style="color: var(--cyan-accent)"
+              aria-hidden="true"
+            >
+              <svg
+                class="anon-mask-svg"
+                viewBox="-6 -6 132 132"
+                width="24"
+                height="24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="51"
+                  stroke="currentColor"
+                  stroke-width="4.8"
+                  stroke-opacity="0.9"
+                />
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="44"
+                  fill="#05080c"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-opacity="0.45"
+                />
                 <path
-                  d="M60 19C43.5 19 33.5 28.5 33.5 42.5C33.5 49.5 35.2 55.8 37.8 62.5C40.8 70.2 46.2 79.5 53.8 86.2C56.8 88.8 58.6 92 60 94C61.4 92 63.2 88.8 66.2 86.2C73.8 79.5 79.2 70.2 82.2 62.5C84.8 55.8 86.5 49.5 86.5 42.5C86.5 28.5 76.5 19 60 19Z"
+                  d="M60 22C44.8 22 35.5 30.8 35.5 43.8C35.5 50.2 37.1 56 39.5 62.2C42.3 69.3 47.3 77.9 54.3 83.9C57.1 86.3 58.7 89.2 60 91C61.3 89.2 62.9 86.3 65.7 83.9C72.7 77.9 77.7 69.3 80.5 62.2C82.9 56 84.5 50.2 84.5 43.8C84.5 30.8 75.2 22 60 22Z"
                   fill="#f1f7fc"
                 />
-                <path d="M57.5 36.5L53.5 64.5C51.8 65.2 50.6 64.2 51.2 62.2L54.8 36.5H57.5Z" fill="#05080c" />
-                <path d="M41.5 56.5C44.5 63.5 48.5 69.5 53.5 74.5C47.5 71.5 42.5 65.5 39.5 58.5L41.5 56.5Z" fill="#05080c" />
-                <path d="M38.5 38.5C43.5 33.5 51.5 33.5 56.5 37.5C51.2 36.5 44.2 36.8 38.5 38.5Z" fill="#05080c" />
-                <path d="M81.5 38.5C76.5 33.5 68.5 33.5 63.5 37.5C68.8 36.5 75.8 36.8 81.5 38.5Z" fill="#05080c" />
-                <path d="M40.5 44.5C45.2 41.2 52.2 41.5 56.2 44.8C52.2 47.8 45.2 47.6 40.5 44.5Z" fill="#05080c" />
-                <path d="M79.5 44.5C74.8 41.2 67.8 41.5 63.8 44.8C67.8 47.8 74.8 47.6 79.5 44.5Z" fill="#05080c" />
-                <path d="M60 63.5C54.5 60.5 46.5 61.2 41.2 65.2C38.6 67.2 37.2 65.5 37.8 62.8C36.8 67.5 40.2 70.5 45.2 69.2C50.8 67.8 55.8 66.2 60 65.5C64.2 66.2 69.2 67.8 74.8 69.2C79.8 70.5 83.2 67.5 82.2 62.8C82.8 65.5 81.4 67.2 78.8 65.2C73.5 61.2 65.5 60.5 60 63.5Z" fill="#05080c" />
-                <path d="M46.5 72.5C53.8 77.5 66.2 77.5 73.5 72.5C66.2 79.2 53.8 79.2 46.5 72.5Z" fill="#05080c" />
-                <path d="M55.5 79.5L60 91.5L64.5 79.5C61.8 81.2 58.2 81.2 55.5 79.5Z" fill="#05080c" />
+                <path
+                  d="M57.7 38.2L54.1 63.5C52.5 64.1 51.4 63.2 52 61.4L55.2 38.2H57.7Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M43 56.5C45.8 62.9 49.4 68.3 53.9 72.9C48.5 70.1 44 64.7 41.2 58.3L43 56.5Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M40.3 40.1C44.9 35.6 52.2 35.6 56.8 39.2C51.9 38.3 45.5 38.6 40.3 40.1Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M79.7 40.1C75.1 35.6 67.8 35.6 63.2 39.2C68.1 38.3 74.5 38.6 79.7 40.1Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M42.1 45.6C46.4 42.6 52.8 42.9 56.4 45.9C52.8 48.6 46.4 48.5 42.1 45.6Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M77.9 45.6C73.6 42.6 67.2 42.9 63.6 45.9C67.2 48.6 73.6 48.5 77.9 45.6Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M60 63.2C55 60.4 47.7 61.1 42.8 64.7C40.4 66.5 39.1 65 39.6 62.5C38.7 66.8 41.8 69.6 46.4 68.4C51.6 67.1 56.2 65.7 60 65C63.8 65.7 68.4 67.1 73.6 68.4C78.2 69.6 81.3 66.8 80.4 62.5C80.9 65 79.6 66.5 77.2 64.7C72.3 61.1 65 60.4 60 63.2Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M47.7 71.4C54.3 76 65.7 76 72.3 71.4C65.7 77.5 54.3 77.5 47.7 71.4Z"
+                  fill="#05080c"
+                />
+                <path
+                  d="M55.9 77.8L60 88.7L64.1 77.8C61.6 79.3 58.4 79.3 55.9 77.8Z"
+                  fill="#05080c"
+                />
               </svg>
-            </div>
-          </div>
+            </span>
+            <span>Purge<span>FM</span></span>
+          </a>
 
-          <div class="flex-grow-1 overflow-hidden">
-            <div class="d-flex align-items-center gap-2 mb-1">
-              <span id="hero-state-pill" class="deck-pill idle">NOT PLAYING</span>
-              <span id="hero-purged-pill" class="purged-chip d-none">PURGED</span>
-            </div>
-
-            <div class="d-flex align-items-baseline gap-2 overflow-hidden">
-              <h1 id="hero-title" class="hero-title text-truncate m-0">Nothing playing on Spotify right now</h1>
-            </div>
-
-            <div id="hero-artist-line" class="hero-artist text-truncate">
-              Play a song on Spotify to automatically purge its title and scrobble to Last.fm
-            </div>
-
-            <div id="hero-original-line" class="hero-original text-truncate d-none"></div>
-
-            <!-- Real-time progress bar with 50% scrobble threshold marker -->
-            <div id="hero-progress-wrap" class="hero-progress-wrap mt-2 d-none">
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span id="hero-time-elapsed" class="mono-time">0:00</span>
-                <span id="hero-threshold-status" class="mono-threshold">SCROBBLES AT 50%</span>
-                <span id="hero-time-duration" class="mono-time">0:00</span>
-              </div>
-              <div class="deck-progress-track">
-                <div id="hero-progress-fill" class="deck-progress-fill" style="width: 0%;"></div>
-                <div class="deck-threshold-marker" title="50% Scrobble Point"></div>
-              </div>
-            </div>
+          <div class="d-flex align-items-center gap-1">
+            <a href="#" class="nav-link-custom active" id="tab-all"
+              >Recent Scrobbles</a
+            >
+            <a href="#" class="nav-link-custom" id="tab-purged">Purged Only</a>
+            <a href="#" class="nav-link-custom" id="tab-overrides">
+              Custom Rules
+              <span id="override-count-badge" class="nav-counter ms-1">0</span>
+            </a>
           </div>
         </div>
 
-        <div class="hero-actions d-flex flex-column align-items-end justify-content-between gap-2 flex-shrink-0">
-          <div class="d-flex align-items-center gap-2">
-            <button type="button" class="btn btn-sm btn-deck-ghost d-none" id="btn-hero-override">
-              Custom Rule
+        <div class="d-flex align-items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-sm btn-deck-ghost"
+            id="btn-byok-keys"
+            title="Configure personal API keys (BYOK)"
+            style="border-color: rgba(56, 189, 248, 0.35)"
+          >
+            <span class="mono-tag">API</span> Keys
+          </button>
+
+          <div
+            id="guest-auth-links"
+            class="d-inline-flex align-items-center gap-2"
+          >
+            <a
+              href="/login.html"
+              class="btn btn-sm btn-deck-ghost px-3"
+              id="btn-login-link"
+            >
+              Log In
+            </a>
+            <a
+              href="/signup.html"
+              class="btn btn-sm btn-pink px-3"
+              id="btn-signup-link"
+            >
+              Sign Up
+            </a>
+          </div>
+
+          <div id="user-account-badge" class="d-none align-items-center gap-2">
+            <span
+              id="nav-user-display"
+              class="small fw-semibold text-white"
+            ></span>
+            <button
+              type="button"
+              class="btn btn-sm btn-deck-ghost py-0 px-2"
+              id="btn-logout"
+              style="font-size: 0.72rem"
+            >
+              Log Out
             </button>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- Summary Stats Strip -->
-    <section class="telemetry-grid mb-3" aria-label="Session summary">
-      <div class="telemetry-cell">
-        <div class="telemetry-label">RECENT SCROBBLES</div>
-        <div class="d-flex align-items-baseline justify-content-between">
-          <div id="scrobble-total" class="telemetry-value">0</div>
-          <span class="telemetry-unit">SAVED</span>
-        </div>
-      </div>
-
-      <div class="telemetry-cell accent">
-        <div class="telemetry-label">TITLES PURGED</div>
-        <div class="d-flex align-items-baseline justify-content-between">
-          <div id="purged-total" class="telemetry-value pink">0</div>
-          <span class="telemetry-unit">PURGED</span>
-        </div>
-      </div>
-
-      <div class="telemetry-cell">
-        <div class="telemetry-label">PLAYLISTS</div>
-        <div class="d-flex align-items-baseline justify-content-between">
-          <div id="playlists-total" class="telemetry-value">0</div>
-          <span class="telemetry-unit">LOADED</span>
-        </div>
-      </div>
-
-      <div class="telemetry-cell">
-        <div class="telemetry-label">CUSTOM RULES</div>
-        <div class="d-flex align-items-baseline justify-content-between">
-          <div id="rules-total" class="telemetry-value">0</div>
-          <span class="telemetry-unit">ACTIVE</span>
-        </div>
-      </div>
-
-      <div class="telemetry-actions d-flex align-items-center justify-content-end gap-2">
-        <button type="button" class="btn btn-sm btn-deck-ghost px-3" id="btn-sync-scrobbles" title="Sync deleted scrobbles with Last.fm">
-          ↻ Sync
-        </button>
-        <button type="button" class="btn btn-sm btn-pink px-3" id="btn-new-rule">
-          + New Rule
-        </button>
-      </div>
-    </section>
-
-    <!-- Dual-column workspace: Playlist Sidebar + Scrobble History -->
-    <div class="row g-3 align-items-start">
-      <div class="col-12 col-lg-4">
-        <div class="playlist-sidebar">
-          <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <span class="deck-section-title">Spotify Playlists</span>
-            <button type="button" class="btn btn-sm p-0 text-secondary" id="btn-refresh-playlists" title="Refresh playlists" style="font-size: 0.75rem;">
-              ↻ Refresh
-            </button>
+          <div class="status-badge">
+            <span id="status-dot" class="pulse-dot"></span>
+            <span id="status-text">LIVE · 5S</span>
           </div>
-          <div class="p-2 border-bottom" style="border-color: var(--border-glass) !important;">
-            <input
-              type="text"
-              id="playlist-search-input"
-              class="form-control form-control-sm deck-search-input"
-              placeholder="Search playlists..."
-              aria-label="Search playlists"
-            />
-          </div>
-          <div id="playlist-list" class="playlist-scroll">
-            <div class="p-4 text-center small" style="color: var(--text-muted);">
-              Loading playlists...
+        </div>
+      </div>
+    </nav>
+
+    <!-- Main Now Playing & Scrobble Workspace -->
+    <main class="container main-container py-4">
+      <!-- Hero Now Playing Card -->
+      <section
+        id="now-playing-deck"
+        class="hero-deck mb-3"
+        aria-label="Now playing"
+      >
+        <div id="hero-ambient-bg" class="hero-ambient-bg"></div>
+        <div class="hero-deck-inner">
+          <div
+            class="d-flex align-items-center gap-3 flex-grow-1 overflow-hidden"
+          >
+            <div id="hero-cover-wrap" class="hero-cover-wrap">
+              <div class="hero-cover-placeholder" aria-hidden="true">
+                <svg
+                  class="anon-mask-svg"
+                  viewBox="0 0 120 120"
+                  width="44"
+                  height="44"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="55"
+                    stroke="currentColor"
+                    stroke-width="5.5"
+                  />
+                  <circle
+                    cx="60"
+                    cy="60"
+                    r="46"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    stroke-opacity="0.7"
+                  />
+                  <circle cx="60" cy="60" r="43" fill="#05080c" />
+                  <path
+                    d="M60 19C43.5 19 33.5 28.5 33.5 42.5C33.5 49.5 35.2 55.8 37.8 62.5C40.8 70.2 46.2 79.5 53.8 86.2C56.8 88.8 58.6 92 60 94C61.4 92 63.2 88.8 66.2 86.2C73.8 79.5 79.2 70.2 82.2 62.5C84.8 55.8 86.5 49.5 86.5 42.5C86.5 28.5 76.5 19 60 19Z"
+                    fill="#f1f7fc"
+                  />
+                  <path
+                    d="M57.5 36.5L53.5 64.5C51.8 65.2 50.6 64.2 51.2 62.2L54.8 36.5H57.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M41.5 56.5C44.5 63.5 48.5 69.5 53.5 74.5C47.5 71.5 42.5 65.5 39.5 58.5L41.5 56.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M38.5 38.5C43.5 33.5 51.5 33.5 56.5 37.5C51.2 36.5 44.2 36.8 38.5 38.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M81.5 38.5C76.5 33.5 68.5 33.5 63.5 37.5C68.8 36.5 75.8 36.8 81.5 38.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M40.5 44.5C45.2 41.2 52.2 41.5 56.2 44.8C52.2 47.8 45.2 47.6 40.5 44.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M79.5 44.5C74.8 41.2 67.8 41.5 63.8 44.8C67.8 47.8 74.8 47.6 79.5 44.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M60 63.5C54.5 60.5 46.5 61.2 41.2 65.2C38.6 67.2 37.2 65.5 37.8 62.8C36.8 67.5 40.2 70.5 45.2 69.2C50.8 67.8 55.8 66.2 60 65.5C64.2 66.2 69.2 67.8 74.8 69.2C79.8 70.5 83.2 67.5 82.2 62.8C82.8 65.5 81.4 67.2 78.8 65.2C73.5 61.2 65.5 60.5 60 63.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M46.5 72.5C53.8 77.5 66.2 77.5 73.5 72.5C66.2 79.2 53.8 79.2 46.5 72.5Z"
+                    fill="#05080c"
+                  />
+                  <path
+                    d="M55.5 79.5L60 91.5L64.5 79.5C61.8 81.2 58.2 81.2 55.5 79.5Z"
+                    fill="#05080c"
+                  />
+                </svg>
+              </div>
+            </div>
+
+            <div class="flex-grow-1 overflow-hidden">
+              <div class="d-flex align-items-center gap-2 mb-1">
+                <span id="hero-state-pill" class="deck-pill idle"
+                  >NOT PLAYING</span
+                >
+                <span id="hero-purged-pill" class="purged-chip d-none"
+                  >PURGED</span
+                >
+              </div>
+
+              <div class="d-flex align-items-baseline gap-2 overflow-hidden">
+                <h1 id="hero-title" class="hero-title text-truncate m-0">
+                  Nothing playing on Spotify right now
+                </h1>
+              </div>
+
+              <div id="hero-artist-line" class="hero-artist text-truncate">
+                Play a song on Spotify to automatically purge its title and
+                scrobble to Last.fm
+              </div>
+
+              <div
+                id="hero-original-line"
+                class="hero-original text-truncate d-none"
+              ></div>
+
+              <!-- Real-time progress bar with 50% scrobble threshold marker -->
+              <div
+                id="hero-progress-wrap"
+                class="hero-progress-wrap mt-2 d-none"
+              >
+                <div
+                  class="d-flex justify-content-between align-items-center mb-1"
+                >
+                  <span id="hero-time-elapsed" class="mono-time">0:00</span>
+                  <span id="hero-threshold-status" class="mono-threshold"
+                    >SCROBBLES AT 50%</span
+                  >
+                  <span id="hero-time-duration" class="mono-time">0:00</span>
+                </div>
+                <div class="deck-progress-track">
+                  <div
+                    id="hero-progress-fill"
+                    class="deck-progress-fill"
+                    style="width: 0%"
+                  ></div>
+                  <div
+                    class="deck-threshold-marker"
+                    title="50% Scrobble Point"
+                  ></div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="col-12 col-lg-8">
-        <div id="tracks-panel" class="tracklist-card">
-          <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <div class="d-flex align-items-center gap-2 overflow-hidden">
-              <span id="feed-heading" class="deck-section-title text-truncate">
-                Recent Scrobbles
-              </span>
-            </div>
-            <div class="d-flex align-items-center gap-2 flex-shrink-0">
-              <button type="button" class="btn btn-sm btn-deck-ghost py-0 px-2 d-none" id="btn-back-recent" style="font-size: 0.72rem;">
-                ← Recent Scrobbles
+          <div
+            class="hero-actions d-flex flex-column align-items-end justify-content-between gap-2 flex-shrink-0"
+          >
+            <div class="d-flex align-items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-sm btn-deck-ghost d-none"
+                id="btn-hero-override"
+              >
+                Custom Rule
               </button>
-              <span id="feed-subtext" class="mono-subtext">
-                AUTO-REFRESH · 5S
-              </span>
             </div>
           </div>
+        </div>
+      </section>
 
-          <div id="track-feed">
-            <div class="p-5 text-center small" style="color: var(--text-muted);">
-              Loading tracks...
+      <!-- Summary Stats Strip -->
+      <section class="telemetry-grid mb-3" aria-label="Session summary">
+        <div class="telemetry-cell">
+          <div class="telemetry-label">RECENT SCROBBLES</div>
+          <div class="d-flex align-items-baseline justify-content-between">
+            <div id="scrobble-total" class="telemetry-value">0</div>
+            <span class="telemetry-unit">SAVED</span>
+          </div>
+        </div>
+
+        <div class="telemetry-cell accent">
+          <div class="telemetry-label">TITLES PURGED</div>
+          <div class="d-flex align-items-baseline justify-content-between">
+            <div id="purged-total" class="telemetry-value pink">0</div>
+            <span class="telemetry-unit">PURGED</span>
+          </div>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-label">PLAYLISTS</div>
+          <div class="d-flex align-items-baseline justify-content-between">
+            <div id="playlists-total" class="telemetry-value">0</div>
+            <span class="telemetry-unit">LOADED</span>
+          </div>
+        </div>
+
+        <div class="telemetry-cell">
+          <div class="telemetry-label">CUSTOM RULES</div>
+          <div class="d-flex align-items-baseline justify-content-between">
+            <div id="rules-total" class="telemetry-value">0</div>
+            <span class="telemetry-unit">ACTIVE</span>
+          </div>
+        </div>
+
+        <div
+          class="telemetry-actions d-flex align-items-center justify-content-end gap-2"
+        >
+          <button
+            type="button"
+            class="btn btn-sm btn-deck-ghost px-3"
+            id="btn-sync-scrobbles"
+            title="Sync deleted scrobbles with Last.fm"
+          >
+            ↻ Sync
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-pink px-3"
+            id="btn-new-rule"
+          >
+            + New Rule
+          </button>
+        </div>
+      </section>
+
+      <!-- Dual-column workspace: Playlist Sidebar + Scrobble History -->
+      <div class="row g-3 align-items-start">
+        <div class="col-12 col-lg-4">
+          <div class="playlist-sidebar">
+            <div
+              class="tracklist-header d-flex justify-content-between align-items-center"
+            >
+              <span class="deck-section-title">Spotify Playlists</span>
+              <button
+                type="button"
+                class="btn btn-sm p-0 text-secondary"
+                id="btn-refresh-playlists"
+                title="Refresh playlists"
+                style="font-size: 0.75rem"
+              >
+                ↻ Refresh
+              </button>
+            </div>
+            <div
+              class="p-2 border-bottom"
+              style="border-color: var(--border-glass) !important"
+            >
+              <input
+                type="text"
+                id="playlist-search-input"
+                class="form-control form-control-sm deck-search-input"
+                placeholder="Search playlists..."
+                aria-label="Search playlists"
+              />
+            </div>
+            <div id="playlist-list" class="playlist-scroll">
+              <div
+                class="p-4 text-center small"
+                style="color: var(--text-muted)"
+              >
+                Loading playlists...
+              </div>
             </div>
           </div>
         </div>
 
-        <div id="overrides-panel" class="tracklist-card d-none">
-          <div class="tracklist-header d-flex justify-content-between align-items-center">
-            <span class="deck-section-title">Custom Rules</span>
-            <span class="mono-subtext">OVERRIDES AUTO-PURGE</span>
+        <div class="col-12 col-lg-8">
+          <div id="tracks-panel" class="tracklist-card">
+            <div
+              class="tracklist-header d-flex justify-content-between align-items-center"
+            >
+              <div class="d-flex align-items-center gap-2 overflow-hidden">
+                <span
+                  id="feed-heading"
+                  class="deck-section-title text-truncate"
+                >
+                  Recent Scrobbles
+                </span>
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <button
+                  type="button"
+                  class="btn btn-sm btn-deck-ghost py-0 px-2 d-none"
+                  id="btn-back-recent"
+                  style="font-size: 0.72rem"
+                >
+                  ← Recent Scrobbles
+                </button>
+                <span id="feed-subtext" class="mono-subtext">
+                  AUTO-REFRESH · 5S
+                </span>
+              </div>
+            </div>
+
+            <div id="track-feed">
+              <div
+                class="p-5 text-center small"
+                style="color: var(--text-muted)"
+              >
+                Loading tracks...
+              </div>
+            </div>
           </div>
 
-          <div id="overrides-list">
-            <div class="p-5 text-center small" style="color: var(--text-muted);">
-              No custom rules configured.
+          <div id="overrides-panel" class="tracklist-card d-none">
+            <div
+              class="tracklist-header d-flex justify-content-between align-items-center"
+            >
+              <span class="deck-section-title">Custom Rules</span>
+              <span class="mono-subtext">OVERRIDES AUTO-PURGE</span>
+            </div>
+
+            <div id="overrides-list">
+              <div
+                class="p-5 text-center small"
+                style="color: var(--text-muted)"
+              >
+                No custom rules configured.
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  </main>
+    </main>
 
-  <!-- Create/Edit modal for custom track, artist, and album rules -->
-  <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header" style="border-color: var(--border-glass);">
-          <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">New Custom Rule</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <input type="hidden" id="rule-id" />
+    <!-- Create/Edit modal for custom track, artist, and album rules -->
+    <div class="modal fade" id="overrideModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" style="border-color: var(--border-glass)">
+            <h5 class="modal-title fw-bold fs-6" id="overrideModalTitle">
+              New Custom Rule
+            </h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" id="rule-id" />
 
-          <!-- Quick Scope Switcher: Track-specific vs Artist-only -->
-          <div class="scope-toggle-group mb-3" role="group" aria-label="Rule scope">
-            <button type="button" class="scope-toggle-btn active" id="btn-scope-track">
-              Specific Track
+            <!-- Quick Scope Switcher: Track-specific vs Artist-only -->
+            <div
+              class="scope-toggle-group mb-3"
+              role="group"
+              aria-label="Rule scope"
+            >
+              <button
+                type="button"
+                class="scope-toggle-btn active"
+                id="btn-scope-track"
+              >
+                Specific Track
+              </button>
+              <button
+                type="button"
+                class="scope-toggle-btn"
+                id="btn-scope-artist"
+              >
+                Artist Only (All Tracks)
+              </button>
+            </div>
+
+            <!-- Source Match Condition -->
+            <div class="rule-section-box">
+              <div class="rule-section-kicker">
+                <span>1. Match on Spotify</span>
+                <span
+                  id="rule-scope-hint"
+                  style="
+                    font-weight: 500;
+                    text-transform: none;
+                    letter-spacing: 0;
+                  "
+                  >Track + Artist</span
+                >
+              </div>
+              <div class="mb-2" id="rule-match-title-group">
+                <label
+                  for="rule-match-title"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Spotify Track Title</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-match-title"
+                  placeholder="e.g. 밤양갱 (Leave blank to match entire artist)"
+                />
+              </div>
+              <div>
+                <label
+                  for="rule-match-artist"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Spotify Artist</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-match-artist"
+                  placeholder="e.g. 비비 (BIBI)"
+                />
+              </div>
+            </div>
+
+            <div class="rule-arrow-divider" aria-hidden="true">
+              <span class="rule-arrow-badge">↓</span>
+            </div>
+
+            <!-- Target Override Values -->
+            <div class="rule-section-box target-box">
+              <div class="rule-section-kicker">
+                <span>2. Scrobble to Last.fm As</span>
+                <span
+                  style="
+                    font-weight: 500;
+                    text-transform: none;
+                    letter-spacing: 0;
+                    color: var(--text-secondary);
+                  "
+                  >Blank fields auto-purge</span
+                >
+              </div>
+              <div class="mb-2" id="rule-target-title-group">
+                <label
+                  for="rule-target-title"
+                  class="form-label small fw-semibold text-white mb-1"
+                  >Target Track Title</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-target-title"
+                  placeholder="e.g. Bam Yang Gang (Leave blank to auto-purge)"
+                />
+              </div>
+              <div class="mb-2">
+                <label
+                  for="rule-target-artist"
+                  class="form-label small fw-semibold text-white mb-1"
+                  >Target Artist</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-target-artist"
+                  placeholder="e.g. BIBI (Leave blank to auto-purge)"
+                />
+              </div>
+              <div class="mb-2">
+                <label
+                  for="rule-target-album"
+                  class="form-label small fw-semibold text-white mb-1"
+                  >Target Album</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-target-album"
+                  placeholder="e.g. Bam Yang Gang (Leave blank to auto-purge)"
+                />
+              </div>
+              <div>
+                <label
+                  for="rule-target-album-artist"
+                  class="form-label small fw-semibold text-white mb-1"
+                  >Target Album Artist</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="rule-target-album-artist"
+                  placeholder="e.g. BIBI (Optional, for collaborations or compilations)"
+                />
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer" style="border-color: var(--border-glass)">
+            <button
+              type="button"
+              class="btn btn-sm btn-deck-ghost"
+              data-bs-dismiss="modal"
+            >
+              Cancel
             </button>
-            <button type="button" class="scope-toggle-btn" id="btn-scope-artist">
-              Artist Only (All Tracks)
+            <button
+              type="button"
+              class="btn btn-sm btn-pink px-3"
+              id="btn-save-rule"
+            >
+              Save Rule
             </button>
           </div>
-
-          <!-- Source Match Condition -->
-          <div class="rule-section-box">
-            <div class="rule-section-kicker">
-              <span>1. Match on Spotify</span>
-              <span id="rule-scope-hint" style="font-weight: 500; text-transform: none; letter-spacing: 0;">Track + Artist</span>
-            </div>
-            <div class="mb-2" id="rule-match-title-group">
-              <label for="rule-match-title" class="form-label small fw-semibold text-secondary mb-1">Spotify Track Title</label>
-              <input type="text" class="form-control form-control-sm" id="rule-match-title" placeholder="e.g. 밤양갱 (Leave blank to match entire artist)" />
-            </div>
-            <div>
-              <label for="rule-match-artist" class="form-label small fw-semibold text-secondary mb-1">Spotify Artist</label>
-              <input type="text" class="form-control form-control-sm" id="rule-match-artist" placeholder="e.g. 비비 (BIBI)" />
-            </div>
-          </div>
-
-          <div class="rule-arrow-divider" aria-hidden="true">
-            <span class="rule-arrow-badge">↓</span>
-          </div>
-
-          <!-- Target Override Values -->
-          <div class="rule-section-box target-box">
-            <div class="rule-section-kicker">
-              <span>2. Scrobble to Last.fm As</span>
-              <span style="font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-secondary);">Blank fields auto-purge</span>
-            </div>
-            <div class="mb-2" id="rule-target-title-group">
-              <label for="rule-target-title" class="form-label small fw-semibold text-white mb-1">Target Track Title</label>
-              <input type="text" class="form-control form-control-sm" id="rule-target-title" placeholder="e.g. Bam Yang Gang (Leave blank to auto-purge)" />
-            </div>
-            <div class="mb-2">
-              <label for="rule-target-artist" class="form-label small fw-semibold text-white mb-1">Target Artist</label>
-              <input type="text" class="form-control form-control-sm" id="rule-target-artist" placeholder="e.g. BIBI (Leave blank to auto-purge)" />
-            </div>
-            <div class="mb-2">
-              <label for="rule-target-album" class="form-label small fw-semibold text-white mb-1">Target Album</label>
-              <input type="text" class="form-control form-control-sm" id="rule-target-album" placeholder="e.g. Bam Yang Gang (Leave blank to auto-purge)" />
-            </div>
-            <div>
-              <label for="rule-target-album-artist" class="form-label small fw-semibold text-white mb-1">Target Album Artist</label>
-              <input type="text" class="form-control form-control-sm" id="rule-target-album-artist" placeholder="e.g. BIBI (Optional, for collaborations or compilations)" />
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer" style="border-color: var(--border-glass);">
-          <button type="button" class="btn btn-sm btn-deck-ghost" data-bs-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-rule">Save Rule</button>
         </div>
       </div>
     </div>
-  </div>
 
-  <!-- Personal API Keys Modal (BYOK) -->
-  <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header" style="border-color: var(--border-glass);">
-          <h5 class="modal-title fw-bold fs-6">Personal API Keys (BYOK)</h5>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <p class="small mb-3" style="color: var(--text-secondary);">
-            Save your own Spotify Developer App and Last.fm API credentials, then authorize both accounts below.
-          </p>
+    <!-- Personal API Keys Modal (BYOK) -->
+    <div class="modal fade" id="byokModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header" style="border-color: var(--border-glass)">
+            <h5 class="modal-title fw-bold fs-6">Personal API Keys (BYOK)</h5>
+            <button
+              type="button"
+              class="btn-close btn-close-white"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <p class="small mb-3" style="color: var(--text-secondary)">
+              Save your own Spotify Developer App and Last.fm API credentials,
+              then authorize both accounts below.
+            </p>
 
-          <div id="byok-feedback" class="alert py-2 px-3 small d-none" role="alert"></div>
+            <div
+              id="byok-feedback"
+              class="alert py-2 px-3 small d-none"
+              role="alert"
+            ></div>
 
-          <div class="rule-section-box mb-3">
-            <div class="rule-section-kicker">
-              <span>Spotify Developer App</span>
+            <div class="rule-section-box mb-3">
+              <div class="rule-section-kicker">
+                <span>Spotify Developer App</span>
+              </div>
+              <div class="mb-2">
+                <label
+                  for="byok-spotify-client-id"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Spotify Client ID</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="byok-spotify-client-id"
+                  placeholder="Spotify Developer Client ID"
+                />
+              </div>
+              <div>
+                <label
+                  for="byok-spotify-client-secret"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Spotify Client Secret</label
+                >
+                <input
+                  type="password"
+                  class="form-control form-control-sm"
+                  id="byok-spotify-client-secret"
+                  placeholder="Leave blank to keep saved secret"
+                />
+              </div>
             </div>
-            <div class="mb-2">
-              <label for="byok-spotify-client-id" class="form-label small fw-semibold text-secondary mb-1">Spotify Client ID</label>
-              <input type="text" class="form-control form-control-sm" id="byok-spotify-client-id" placeholder="Spotify Developer Client ID" />
+
+            <div class="rule-section-box mb-3">
+              <div class="rule-section-kicker">
+                <span>Last.fm API Account</span>
+              </div>
+              <div class="mb-2">
+                <label
+                  for="byok-lastfm-api-key"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Last.fm API Key</label
+                >
+                <input
+                  type="text"
+                  class="form-control form-control-sm"
+                  id="byok-lastfm-api-key"
+                  placeholder="Last.fm API Key"
+                />
+              </div>
+              <div>
+                <label
+                  for="byok-lastfm-shared-secret"
+                  class="form-label small fw-semibold text-secondary mb-1"
+                  >Last.fm Shared Secret</label
+                >
+                <input
+                  type="password"
+                  class="form-control form-control-sm"
+                  id="byok-lastfm-shared-secret"
+                  placeholder="Leave blank to keep saved secret"
+                />
+              </div>
             </div>
-            <div>
-              <label for="byok-spotify-client-secret" class="form-label small fw-semibold text-secondary mb-1">Spotify Client Secret</label>
-              <input type="password" class="form-control form-control-sm" id="byok-spotify-client-secret" placeholder="Leave blank to keep saved secret" />
+
+            <div
+              class="p-3 rounded-3"
+              style="
+                background: rgba(5, 9, 15, 0.55);
+                border: 1px solid var(--border-glass);
+              "
+            >
+              <div class="small fw-bold text-white mb-2">OAuth Connections</div>
+              <div class="d-flex flex-wrap gap-2">
+                <a
+                  href="/oauth/login"
+                  class="btn btn-sm btn-deck-ghost"
+                  id="btn-connect-spotify"
+                  style="border-color: rgba(52, 211, 153, 0.4)"
+                >
+                  Connect Spotify
+                </a>
+                <a
+                  href="/oauth/lastfm/login"
+                  class="btn btn-sm btn-deck-ghost"
+                  id="btn-connect-lastfm"
+                  style="border-color: rgba(56, 189, 248, 0.4)"
+                >
+                  Connect Last.fm
+                </a>
+              </div>
+              <div
+                id="byok-connection-status"
+                class="small mt-2"
+                style="color: var(--text-muted)"
+              >
+                Sign in first to load and connect your personal credentials.
+              </div>
+              <div class="byok-tip-callout mt-2">
+                <strong>Important:</strong> Disable native Spotify scrobbling in
+                your Last.fm settings so tracks aren't scrobbled twice.
+              </div>
             </div>
           </div>
-
-          <div class="rule-section-box mb-3">
-            <div class="rule-section-kicker">
-              <span>Last.fm API Account</span>
-            </div>
-            <div class="mb-2">
-              <label for="byok-lastfm-api-key" class="form-label small fw-semibold text-secondary mb-1">Last.fm API Key</label>
-              <input type="text" class="form-control form-control-sm" id="byok-lastfm-api-key" placeholder="Last.fm API Key" />
-            </div>
-            <div>
-              <label for="byok-lastfm-shared-secret" class="form-label small fw-semibold text-secondary mb-1">Last.fm Shared Secret</label>
-              <input type="password" class="form-control form-control-sm" id="byok-lastfm-shared-secret" placeholder="Leave blank to keep saved secret" />
-            </div>
+          <div class="modal-footer" style="border-color: var(--border-glass)">
+            <button
+              type="button"
+              class="btn btn-sm btn-deck-ghost"
+              data-bs-dismiss="modal"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-pink px-3"
+              id="btn-save-byok"
+            >
+              Save Keys
+            </button>
           </div>
-
-          <div class="p-3 rounded-3" style="background: rgba(5, 9, 15, 0.55); border: 1px solid var(--border-glass);">
-            <div class="small fw-bold text-white mb-2">OAuth Connections</div>
-            <div class="d-flex flex-wrap gap-2">
-              <a href="/oauth/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-spotify" style="border-color: rgba(52, 211, 153, 0.4);">
-                Connect Spotify
-              </a>
-              <a href="/oauth/lastfm/login" class="btn btn-sm btn-deck-ghost" id="btn-connect-lastfm" style="border-color: rgba(56, 189, 248, 0.4);">
-                Connect Last.fm
-              </a>
-            </div>
-            <div id="byok-connection-status" class="small mt-2" style="color: var(--text-muted);">
-              Sign in first to load and connect your personal credentials.
-            </div>
-            <div class="byok-tip-callout mt-2">
-              <strong>Important:</strong> Disable native Spotify scrobbling in your Last.fm settings so tracks aren't scrobbled twice.
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer" style="border-color: var(--border-glass);">
-          <button type="button" class="btn btn-sm btn-deck-ghost" data-bs-dismiss="modal">Close</button>
-          <button type="button" class="btn btn-sm btn-pink px-3" id="btn-save-byok">Save Keys</button>
         </div>
       </div>
     </div>
-  </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script type="module" src="/js/app.js"></script>
-  <script>
-    // Lightweight UI helper for switching between Track-specific and Artist-only override modes
-    document.addEventListener('DOMContentLoaded', () => {
-      const btnTrack = document.getElementById('btn-scope-track');
-      const btnArtist = document.getElementById('btn-scope-artist');
-      const matchTitleInput = document.getElementById('rule-match-title');
-      const targetTitleInput = document.getElementById('rule-target-title');
-      const targetAlbumInput = document.getElementById('rule-target-album');
-      const scopeHint = document.getElementById('rule-scope-hint');
-      const overrideModal = document.getElementById('overrideModal');
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script type="module" src="/js/app.js"></script>
+    <script>
+      // Lightweight UI helper for switching between Track-specific and Artist-only override modes
+      document.addEventListener("DOMContentLoaded", () => {
+        const btnTrack = document.getElementById("btn-scope-track");
+        const btnArtist = document.getElementById("btn-scope-artist");
+        const matchTitleInput = document.getElementById("rule-match-title");
+        const targetTitleInput = document.getElementById("rule-target-title");
+        const targetAlbumInput = document.getElementById("rule-target-album");
+        const scopeHint = document.getElementById("rule-scope-hint");
+        const overrideModal = document.getElementById("overrideModal");
 
-      let savedMatchTitle = '';
-      let savedTargetTitle = '';
-      let savedTargetAlbum = '';
+        let savedMatchTitle = "";
+        let savedTargetTitle = "";
+        let savedTargetAlbum = "";
 
-      function setRuleScope(mode) {
-        const isArtistOnly = mode === 'artist';
-        btnTrack?.classList.toggle('active', !isArtistOnly);
-        btnArtist?.classList.toggle('active', isArtistOnly);
+        function setRuleScope(mode) {
+          const isArtistOnly = mode === "artist";
+          btnTrack?.classList.toggle("active", !isArtistOnly);
+          btnArtist?.classList.toggle("active", isArtistOnly);
 
-        if (isArtistOnly) {
-          if (matchTitleInput.value) savedMatchTitle = matchTitleInput.value;
-          if (targetTitleInput.value) savedTargetTitle = targetTitleInput.value;
-          if (targetAlbumInput.value) savedTargetAlbum = targetAlbumInput.value;
+          if (isArtistOnly) {
+            if (matchTitleInput.value) savedMatchTitle = matchTitleInput.value;
+            if (targetTitleInput.value)
+              savedTargetTitle = targetTitleInput.value;
+            if (targetAlbumInput.value)
+              savedTargetAlbum = targetAlbumInput.value;
 
-          matchTitleInput.value = '';
-          targetTitleInput.value = '';
-          targetAlbumInput.value = '';
+            matchTitleInput.value = "";
+            targetTitleInput.value = "";
+            targetAlbumInput.value = "";
 
-          matchTitleInput.disabled = true;
-          targetTitleInput.disabled = true;
-          targetAlbumInput.disabled = true;
+            matchTitleInput.disabled = true;
+            targetTitleInput.disabled = true;
+            targetAlbumInput.disabled = true;
 
-          matchTitleInput.placeholder = 'Disabled (Applies to all tracks by this artist)';
-          targetTitleInput.placeholder = 'Auto-purged per track';
-          targetAlbumInput.placeholder = 'Auto-purged per album';
-          if (scopeHint) scopeHint.textContent = 'Artist Only (All Tracks)';
-        } else {
-          matchTitleInput.disabled = false;
-          targetTitleInput.disabled = false;
-          targetAlbumInput.disabled = false;
+            matchTitleInput.placeholder =
+              "Disabled (Applies to all tracks by this artist)";
+            targetTitleInput.placeholder = "Auto-purged per track";
+            targetAlbumInput.placeholder = "Auto-purged per album";
+            if (scopeHint) scopeHint.textContent = "Artist Only (All Tracks)";
+          } else {
+            matchTitleInput.disabled = false;
+            targetTitleInput.disabled = false;
+            targetAlbumInput.disabled = false;
 
-          if (!matchTitleInput.value && savedMatchTitle) matchTitleInput.value = savedMatchTitle;
-          if (!targetTitleInput.value && savedTargetTitle) targetTitleInput.value = savedTargetTitle;
-          if (!targetAlbumInput.value && savedTargetAlbum) targetAlbumInput.value = savedTargetAlbum;
+            if (!matchTitleInput.value && savedMatchTitle)
+              matchTitleInput.value = savedMatchTitle;
+            if (!targetTitleInput.value && savedTargetTitle)
+              targetTitleInput.value = savedTargetTitle;
+            if (!targetAlbumInput.value && savedTargetAlbum)
+              targetAlbumInput.value = savedTargetAlbum;
 
-          matchTitleInput.placeholder = 'e.g. 밤양갱 (Leave blank to match entire artist)';
-          targetTitleInput.placeholder = 'e.g. Bam Yang Gang (Leave blank to auto-purge)';
-          targetAlbumInput.placeholder = 'e.g. Bam Yang Gang (Leave blank to auto-purge)';
-          if (scopeHint) scopeHint.textContent = 'Track + Artist';
+            matchTitleInput.placeholder =
+              "e.g. 밤양갱 (Leave blank to match entire artist)";
+            targetTitleInput.placeholder =
+              "e.g. Bam Yang Gang (Leave blank to auto-purge)";
+            targetAlbumInput.placeholder =
+              "e.g. Bam Yang Gang (Leave blank to auto-purge)";
+            if (scopeHint) scopeHint.textContent = "Track + Artist";
+          }
         }
-      }
 
-      btnTrack?.addEventListener('click', () => setRuleScope('track'));
-      btnArtist?.addEventListener('click', () => setRuleScope('artist'));
+        btnTrack?.addEventListener("click", () => setRuleScope("track"));
+        btnArtist?.addEventListener("click", () => setRuleScope("artist"));
 
-      // Sync toggle state right before modal opens so inputs never flicker
-      overrideModal?.addEventListener('show.bs.modal', () => {
-        savedMatchTitle = matchTitleInput.value || '';
-        savedTargetTitle = targetTitleInput.value || '';
-        savedTargetAlbum = targetAlbumInput.value || '';
-        const isArtistOnly =
-          !matchTitleInput.value.trim() &&
-          Boolean(document.getElementById('rule-match-artist')?.value.trim());
-        setRuleScope(isArtistOnly ? 'artist' : 'track');
+        // Sync toggle state right before modal opens so inputs never flicker
+        overrideModal?.addEventListener("show.bs.modal", () => {
+          savedMatchTitle = matchTitleInput.value || "";
+          savedTargetTitle = targetTitleInput.value || "";
+          savedTargetAlbum = targetAlbumInput.value || "";
+          const isArtistOnly =
+            !matchTitleInput.value.trim() &&
+            Boolean(document.getElementById("rule-match-artist")?.value.trim());
+          setRuleScope(isArtistOnly ? "artist" : "track");
+        });
       });
-    });
-  </script>
-</body>
+    </script>
+  </body>
 </html>

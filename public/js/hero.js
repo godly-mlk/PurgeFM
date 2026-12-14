@@ -25,11 +25,8 @@ function isSafeHttpUrl(rawUrl) {
 
 function renderHeroFallbackCover() {
   return `
-    <div class="hero-cover-placeholder d-inline-flex align-items-center justify-content-center" aria-hidden="true">
-      <span
-        class="d-inline-flex align-items-center justify-content-center"
-        style="width: 44px; height: 44px; border-radius: 999px; background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(148, 197, 233, 0.18);"
-      >${GUY_FAWKES_SVG}</span>
+    <div class="hero-cover-placeholder" aria-hidden="true">
+      ${GUY_FAWKES_SVG}
     </div>
   `;
 }

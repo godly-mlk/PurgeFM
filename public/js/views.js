@@ -25,15 +25,16 @@ function sanitizeImageUrl(rawUrl) {
   }
 }
 
-function renderFallbackMask(extraClass = '', sizePx = 26) {
+function renderFallbackMask(extraClass = '', sizePx = 28) {
   return `
     <span
       class="d-inline-flex align-items-center justify-content-center ${extraClass}"
-      style="width: ${sizePx}px; height: ${sizePx}px; border-radius: 999px; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(148, 197, 233, 0.16);"
+      style="width: ${sizePx}px; height: ${sizePx}px; border-radius: 50%; background: rgba(5, 8, 12, 0.72); border: 1px solid rgba(56, 189, 248, 0.24);"
       aria-hidden="true"
     >${GUY_FAWKES_SVG}</span>
   `;
 }
+
 
 function isHistoryItemPurged(item) {
   if (!item) return false;
