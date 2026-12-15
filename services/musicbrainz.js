@@ -2,7 +2,7 @@ const REQUEST_TIMEOUT_MS = 8000;
 const MAX_ISRC_CACHE_ENTRIES = 1000;
 const isrcCache = new Map();
 const inFlightLookups = new Map();
-const USER_AGENT = 'PurgeFM/1.0.0 ( https://github.com/milkydevFS/PurgeFM )';
+const USER_AGENT = 'PurgeFM/1.0.0 ( https://github.com/godly-mlk/PurgeFM )';
 
 function setBoundedIsrcCache(key, value) {
   if (isrcCache.size >= MAX_ISRC_CACHE_ENTRIES) {

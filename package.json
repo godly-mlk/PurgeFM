@@ -16,7 +16,7 @@
     "metadata",
     "postgresql"
   ],
-  "author": "milkydevFS",
+  "author": "godly-mlk",
   "license": "ISC",
   "dependencies": {
     "dotenv": "^18.0.10",
@@ -28,10 +28,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/milkydevFS/PurgeFM.git"
+    "url": "git+https://github.com/godly-mlk/PurgeFM.git"
   },
   "bugs": {
-    "url": "https://github.com/milkydevFS/PurgeFM/issues"
+    "url": "https://github.com/godly-mlk/PurgeFM/issues"
   },
-  "homepage": "https://github.com/milkydevFS/PurgeFM#readme"
+  "homepage": "https://github.com/godly-mlk/PurgeFM#readme"
 }

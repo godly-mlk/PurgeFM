@@ -74,7 +74,7 @@ Choose the configuration that fits how you plan to run PurgeFM:
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/milkydevFS/PurgeFM.git
+git clone https://github.com/godly-mlk/PurgeFM.git
 cd PurgeFM
 npm install
 ```
@@ -140,7 +140,7 @@ When PostgreSQL is connected, the server automatically initializes the required 
 
 ## License
 
-ISC © [milkydevFS](https://github.com/milkydevFS)
+ISC © [godly-mlk](https://github.com/godly-mlk)
 
 ---
 
@@ -222,7 +222,7 @@ PurgeFM 운영 방식에 맞는 설정을 선택하세요:
 #### 1. 저장소 클론 및 패키지 설치
 
 ```bash
-git clone https://github.com/milkydevFS/PurgeFM.git
+git clone https://github.com/godly-mlk/PurgeFM.git
 cd PurgeFM
 npm install
 ```
@@ -288,4 +288,4 @@ PostgreSQL이 연결되면 서버 시작 시 필요한 테이블(`users`, `crede
 
 ### 라이선스
 
-ISC © [milkydevFS](https://github.com/milkydevFS)
+ISC © [godly-mlk](https://github.com/godly-mlk)
