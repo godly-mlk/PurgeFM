@@ -22,6 +22,18 @@ function setBoundedArtCache(key, value) {
 }
 
 /**
+ * Extracts Retry-After seconds from a Spotify HTTP response when rate-limited.
+ * @param {Response} res
+ * @returns {number|undefined}
+ */
+function parseRetryAfterSec(res) {
+  const raw = res?.headers?.get?.('retry-after');
+  if (!raw) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/**
  * Normalizes a raw Spotify track object into PurgeFM's internal track shape.
  * @param {Object} t
  * @param {string|null} [addedAt]
@@ -64,9 +76,14 @@ export async function getCurrentlyPlaying(creds = {}, credentialsService = null)
 
   if (!playerRes.ok) {
     const errText = await playerRes.text();
-    console.error('[ERROR] Spotify API response:', playerRes.status, errText);
+    if (playerRes.status !== 429) {
+      console.error('[ERROR] Spotify API response:', playerRes.status, errText);
+    }
     const err = new Error(errText);
     err.status = playerRes.status;
+    if (playerRes.status === 429) {
+      err.retryAfterSec = parseRetryAfterSec(playerRes);
+    }
     throw err;
   }
 
@@ -145,6 +162,9 @@ export async function getUserPlaylists(limit = 50, creds = {}, credentialsServic
     const errText = await res.text();
     const err = new Error(`Spotify Playlists Error (${res.status}): ${errText}`);
     err.status = res.status;
+    if (res.status === 429) {
+      err.retryAfterSec = parseRetryAfterSec(res);
+    }
     throw err;
   }
 
@@ -192,6 +212,9 @@ export async function getPlaylistTracks(
     const errText = await metaRes.text();
     const err = new Error(`Spotify Playlist Meta Error (${metaRes.status}): ${errText}`);
     err.status = metaRes.status;
+    if (metaRes.status === 429) {
+      err.retryAfterSec = parseRetryAfterSec(metaRes);
+    }
     throw err;
   }
 

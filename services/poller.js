@@ -20,6 +20,60 @@ export {
 } from './sessionManager.js';
 export { resolveNormalizedTrack } from './metadata.js';
 
+const DEFAULT_RATE_LIMIT_WAIT_MS = 60000;
+const MAX_RATE_LIMIT_WAIT_MS = 15 * 60 * 1000;
+const USER_POLL_STAGGER_MS = 1200;
+
+/**
+ * Sleeps for the specified duration in milliseconds.
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Checks whether an error indicates a Spotify 429 rate-limit / quota exceeded response.
+ * @param {any} error
+ * @returns {boolean}
+ */
+function isRateLimitError(error) {
+  if (!error) return false;
+  if (error.status === 429 || error.statusCode === 429) return true;
+  const msg = String(error.message || '');
+  return (
+    msg.includes('429') ||
+    msg.includes('QUOTA_EXCEEDED') ||
+    msg.includes('Too many requests')
+  );
+}
+
+/**
+ * Computes how long to pause polling for a rate-limited user.
+ * Uses Retry-After if attached to the error; otherwise applies exponential backoff.
+ * @param {any} error
+ * @param {Object} state
+ * @returns {number}
+ */
+function computeRateLimitWaitMs(error, state) {
+  if (
+    typeof error?.retryAfterSec === 'number' &&
+    Number.isFinite(error.retryAfterSec) &&
+    error.retryAfterSec > 0
+  ) {
+    return Math.min(error.retryAfterSec * 1000, MAX_RATE_LIMIT_WAIT_MS);
+  }
+
+  const prevWaitMs = state.rateLimitBackoffMs || DEFAULT_RATE_LIMIT_WAIT_MS;
+  const nextWaitMs = state.rateLimitedUntilMs
+    ? Math.min(prevWaitMs * 2, MAX_RATE_LIMIT_WAIT_MS)
+    : DEFAULT_RATE_LIMIT_WAIT_MS;
+
+  state.rateLimitBackoffMs = nextWaitMs;
+  return nextWaitMs;
+}
+
 /**
  * Loads per-user Spotify/Last.fm credentials when a credentials service is available.
  * @param {string|number} userId
@@ -145,6 +199,11 @@ function refreshSession(track, session, normalized, durationSec, progressSec) {
 export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsService = null) {
   const state = getUserState(userId);
   if (state.isPolling) return;
+
+  if (state.rateLimitedUntilMs && Date.now() < state.rateLimitedUntilMs) {
+    return;
+  }
+
   state.isPolling = true;
 
   try {
@@ -155,6 +214,10 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
     }
 
     const track = await getCurrentlyPlaying(creds, credentialsService);
+
+    // Clear rate-limit backoff after a successful Spotify call
+    state.rateLimitedUntilMs = 0;
+    state.rateLimitBackoffMs = DEFAULT_RATE_LIMIT_WAIT_MS;
 
     if (!track.isPlaying || !cleanStr(track.localizedTitle)) {
       if (state.activeSession) {
@@ -217,6 +280,15 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
 
     state.isInitialBootPoll = false;
   } catch (error) {
+    if (isRateLimitError(error)) {
+      const waitMs = computeRateLimitWaitMs(error, state);
+      state.rateLimitedUntilMs = Date.now() + waitMs;
+      console.warn(
+        `[RATE_LIMIT] Spotify 429 for user ${userId}; pausing polls for ${Math.ceil(waitMs / 1000)}s`
+      );
+      return;
+    }
+
     console.error(`[ERROR] Poller cycle failed for user ${userId}:`, error.message);
   } finally {
     state.isPolling = false;
@@ -260,13 +332,20 @@ export async function startScrobblePoller(
         targetUserIds = [DEFAULT_USER_ID];
       }
 
-      await Promise.allSettled(
-        targetUserIds.map(async (uid) => {
+      for (let i = 0; i < targetUserIds.length; i += 1) {
+        const uid = targetUserIds[i];
+        try {
           const creds = await resolveUserCredentials(uid, credentialsService);
           await bootstrapUserHistory(uid, creds);
           await pollUserPlayback(uid, credentialsService);
-        })
-      );
+        } catch (err) {
+          console.error(`[ERROR] Cycle failed for user ${uid}:`, err.message);
+        }
+
+        if (i < targetUserIds.length - 1) {
+          await sleep(USER_POLL_STAGGER_MS);
+        }
+      }
     } finally {
       isRunningCycle = false;
     }
