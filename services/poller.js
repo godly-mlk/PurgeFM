@@ -209,8 +209,14 @@ export async function pollUserPlayback(userId = DEFAULT_USER_ID, credentialsServ
   try {
     const creds = await resolveUserCredentials(userId, credentialsService);
 
+    // Isolate Last.fm sync so malformed external scrobble data (e.g. Web Scrobbler YT)
+    // never aborts Spotify playback polling or session finalization.
     if (Date.now() - state.lastSyncAtMs >= 20000) {
-      await syncScrobblesWithLastFm(userId, creds);
+      try {
+        await syncScrobblesWithLastFm(userId, creds);
+      } catch (syncErr) {
+        console.warn(`[WARN] Last.fm sync failed for user ${userId}:`, syncErr.message);
+      }
     }
 
     const track = await getCurrentlyPlaying(creds, credentialsService);

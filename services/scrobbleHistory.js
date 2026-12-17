@@ -234,21 +234,52 @@ export async function mergeLastFmHistory(state, userId, creds = {}) {
 
     const prevByKey = new Map();
     for (const item of state.scrobbleHistory) {
-      const key = trackKey(item.artist, item.normalizedTitle);
+      if (!item) continue;
+      const artist = item.artist || '';
+      const title = item.normalizedTitle || item.originalTitle || '';
+      if (!artist && !title) continue;
+      const key = trackKey(artist, title);
       if (!prevByKey.has(key)) prevByKey.set(key, item);
     }
 
     const syncedList = [];
     for (const item of lfmRecent.slice(0, MAX_HISTORY)) {
-      const key = trackKey(item.artist, item.normalizedTitle || item.originalTitle);
-      const candidate = buildMergedEntry(item, prevByKey.get(key), userId);
-      if (!syncedList.some((existing) => isSameTrackAndTime(existing, candidate))) {
-        syncedList.push(candidate);
+      if (!item || typeof item !== 'object') continue;
+      if (item.nowPlaying || item?.['@attr']?.nowplaying === 'true') continue;
+
+      const artist = typeof item.artist === 'string' ? item.artist.trim() : '';
+      const title =
+        typeof (item.normalizedTitle || item.originalTitle) === 'string'
+          ? (item.normalizedTitle || item.originalTitle).trim()
+          : '';
+      if (!artist || !title) continue;
+
+      try {
+        const key = trackKey(artist, title);
+        const safeItem = {
+          ...item,
+          artist,
+          album: typeof item.album === 'string' ? item.album : '',
+          originalTitle: typeof item.originalTitle === 'string' ? item.originalTitle : title,
+          normalizedTitle: typeof item.normalizedTitle === 'string' ? item.normalizedTitle : title,
+        };
+        const candidate = buildMergedEntry(safeItem, prevByKey.get(key), userId);
+        if (!candidate) continue;
+
+        if (!syncedList.some((existing) => isSameTrackAndTime(existing, candidate))) {
+          syncedList.push(candidate);
+        }
+      } catch (itemErr) {
+        console.warn(
+          `[WARN] Skipping malformed Last.fm track for user ${userId}:`,
+          itemErr.message
+        );
       }
     }
 
     const nowMs = Date.now();
     const preservedLocalEntries = state.scrobbleHistory.filter((localItem) => {
+      if (!localItem) return false;
       const localMs = new Date(localItem.scrobbledAt).getTime();
       const isRecentLocal = !Number.isNaN(localMs) && nowMs - localMs <= LOCAL_GRACE_WINDOW_MS;
       if (!isRecentLocal && !localItem.dbId) return false;
@@ -257,7 +288,11 @@ export async function mergeLastFmHistory(state, userId, creds = {}) {
     });
 
     const merged = [...preservedLocalEntries, ...syncedList]
-      .sort((a, b) => toEpochMs(b.scrobbledAt) - toEpochMs(a.scrobbledAt))
+      .sort((a, b) => {
+        const bMs = toEpochMs(b?.scrobbledAt);
+        const aMs = toEpochMs(a?.scrobbledAt);
+        return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+      })
       .slice(0, MAX_HISTORY);
 
     state.scrobbleHistory.length = 0;
