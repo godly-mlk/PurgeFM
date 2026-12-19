@@ -1,4 +1,4 @@
-import { cleanStr } from './credentials.js';
+ import { cleanStr } from './credentials.js';
 import {
   getSpotifyAuthUrl,
   exchangeCodeForTokens,
@@ -24,10 +24,14 @@ function setBoundedArtCache(key, value) {
 /**
  * Extracts Retry-After seconds from a Spotify HTTP response when rate-limited.
  * @param {Response} res
+ * @param {string} [context]
  * @returns {number|undefined}
  */
-function parseRetryAfterSec(res) {
+function parseRetryAfterSec(res, context = '') {
   const raw = res?.headers?.get?.('retry-after');
+  console.warn(
+    `[SPOTIFY 429 RAW]${context ? ` [${context}]` : ''} Retry-After: ${raw ?? 'none'}`
+  );
   if (!raw) return undefined;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
@@ -82,7 +86,10 @@ export async function getCurrentlyPlaying(creds = {}, credentialsService = null)
     const err = new Error(errText);
     err.status = playerRes.status;
     if (playerRes.status === 429) {
-      err.retryAfterSec = parseRetryAfterSec(playerRes);
+      err.retryAfterSec = parseRetryAfterSec(
+        playerRes,
+        `currently-playing user=${creds?.user_id ?? 'default'}`
+      );
     }
     throw err;
   }
@@ -163,7 +170,7 @@ export async function getUserPlaylists(limit = 50, creds = {}, credentialsServic
     const err = new Error(`Spotify Playlists Error (${res.status}): ${errText}`);
     err.status = res.status;
     if (res.status === 429) {
-      err.retryAfterSec = parseRetryAfterSec(res);
+      err.retryAfterSec = parseRetryAfterSec(res, `playlists user=${creds?.user_id ?? 'default'}`);
     }
     throw err;
   }
@@ -213,7 +220,10 @@ export async function getPlaylistTracks(
     const err = new Error(`Spotify Playlist Meta Error (${metaRes.status}): ${errText}`);
     err.status = metaRes.status;
     if (metaRes.status === 429) {
-      err.retryAfterSec = parseRetryAfterSec(metaRes);
+      err.retryAfterSec = parseRetryAfterSec(
+        metaRes,
+        `playlist-meta user=${creds?.user_id ?? 'default'}`
+      );
     }
     throw err;
   }
