@@ -88,6 +88,9 @@ export function createCredentialsService(db) {
     const hasSpotifyIdField =
       Object.prototype.hasOwnProperty.call(config, 'spotifyClientId') ||
       Object.prototype.hasOwnProperty.call(config, 'spotify_client_id');
+    const hasSpotifySecretField =
+      Object.prototype.hasOwnProperty.call(config, 'spotifyClientSecret') ||
+      Object.prototype.hasOwnProperty.call(config, 'spotify_client_secret');
     const hasLastfmKeyField =
       Object.prototype.hasOwnProperty.call(config, 'lastfmApiKey') ||
       Object.prototype.hasOwnProperty.call(config, 'lastfm_api_key');
@@ -101,7 +104,10 @@ export function createCredentialsService(db) {
       config.lastfmSharedSecret ?? config.lastfm_shared_secret
     );
 
-    const spotifyClientSecret = encryptSecret(rawSpotifyClientSecret);
+    const spotifyClientSecret =
+      hasSpotifyIdField && !spotifyClientId
+        ? null
+        : encryptSecret(rawSpotifyClientSecret);
     const lastfmSharedSecret = encryptSecret(rawLastfmSharedSecret);
 
     const { rows } = await db.query(
@@ -115,7 +121,11 @@ export function createCredentialsService(db) {
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (user_id) DO UPDATE SET
          spotify_client_id = CASE WHEN $6::boolean THEN $2 ELSE credentials.spotify_client_id END,
-         spotify_client_secret = COALESCE($3, credentials.spotify_client_secret),
+         spotify_client_secret = CASE
+           WHEN $6::boolean AND $2 IS NULL THEN NULL
+           WHEN $8::boolean THEN $3
+           ELSE credentials.spotify_client_secret
+         END,
          spotify_access_token = CASE
            WHEN $6::boolean AND credentials.spotify_client_id IS DISTINCT FROM $2 THEN NULL
            ELSE credentials.spotify_access_token
@@ -153,6 +163,7 @@ export function createCredentialsService(db) {
         lastfmSharedSecret,
         hasSpotifyIdField,
         hasLastfmKeyField,
+        hasSpotifySecretField,
       ]
     );
     return rows[0];
