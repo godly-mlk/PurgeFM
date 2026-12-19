@@ -84,7 +84,7 @@ export function createCredentialsService(db) {
    * @param {Object} [config]
    * @returns {Promise<Object>}
    */
-  async function upsertByokConfig(userId, config = {}) {
+ async function upsertByokConfig(userId, config = {}) {
     const hasSpotifyIdField =
       Object.prototype.hasOwnProperty.call(config, 'spotifyClientId') ||
       Object.prototype.hasOwnProperty.call(config, 'spotify_client_id');
@@ -104,6 +104,7 @@ export function createCredentialsService(db) {
       config.lastfmSharedSecret ?? config.lastfm_shared_secret
     );
 
+    // spotifyClientId가 없으면 시크릿도 무조건 null 처리 (잘못된 시크릿 혼자 남는 것 방지)
     const spotifyClientSecret =
       hasSpotifyIdField && !spotifyClientId
         ? null
